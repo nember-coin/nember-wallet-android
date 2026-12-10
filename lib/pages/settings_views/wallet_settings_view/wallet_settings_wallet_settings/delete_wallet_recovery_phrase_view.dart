@@ -37,6 +37,7 @@ import '../../../add_wallet_views/new_wallet_recovery_phrase_view/sub_widgets/mn
 import '../../../home_view/home_view.dart';
 import '../../../wallet_view/transaction_views/tx_v2/transaction_v2_details_view.dart'
     as tdv;
+import '../../../../nember/phone_safety.dart';
 
 class DeleteWalletRecoveryPhraseView extends ConsumerStatefulWidget {
   const DeleteWalletRecoveryPhraseView({
@@ -152,6 +153,7 @@ class _DeleteWalletRecoveryPhraseViewState
             },
           ),
           actions: [
+            if (kNemberAllowSeedCopy) // Nember: write the words down
             Padding(
               padding: const EdgeInsets.all(10),
               child: AspectRatio(

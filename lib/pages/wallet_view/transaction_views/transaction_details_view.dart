@@ -56,6 +56,7 @@ import '../sub_widgets/tx_icon.dart';
 import '../wallet_view.dart';
 import 'dialogs/cancelling_transaction_progress_dialog.dart';
 import 'edit_note_view.dart';
+import '../../../utilities/clipboard_interface.dart';
 
 class TransactionDetailsView extends ConsumerStatefulWidget {
   const TransactionDetailsView({
@@ -1860,7 +1861,7 @@ class IconCopyButton extends StatelessWidget {
         hoverElevation: 0,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         onPressed: () async {
-          await Clipboard.setData(ClipboardData(text: data));
+          await const ClipboardWrapper().setData(ClipboardData(text: data));
           if (context.mounted) {
             unawaited(
               showFloatingFlushBar(

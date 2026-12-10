@@ -8,7 +8,12 @@
  *
  */
 
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/services.dart';
+
+import '../nember/phone_safety.dart';
 
 abstract class ClipboardInterface {
   Future<void> setData(ClipboardData data);
@@ -25,8 +30,37 @@ class ClipboardWrapper implements ClipboardInterface {
 
   @override
   Future<void> setData(ClipboardData data) async {
+    // Nember: on Android the copy is marked sensitive (hidden from the
+    // clipboard preview and from keyboards' clipboard history on
+    // Android 13+), and removed after 60 s if nothing else was copied.
+    var done = false;
+    if (Platform.isAndroid && data.text != null) {
+      try {
+        done =
+            await _nemberClipboard.invokeMethod<bool>("setSensitive", {
+              "text": data.text,
+            }) ??
+            false;
+      } catch (_) {
+        done = false;
+      }
+    }
+    if (done) return; // Android removes it after 60 s itself.
     await Clipboard.setData(data);
+    final text = data.text;
+    if (text != null && text.isNotEmpty) {
+      _clearTimer?.cancel();
+      _clearTimer = Timer(kNemberClipboardClearAfter, () async {
+        final now = await Clipboard.getData(Clipboard.kTextPlain);
+        if (now?.text == text) {
+          await Clipboard.setData(const ClipboardData(text: ""));
+        }
+      });
+    }
   }
+
+  static const _nemberClipboard = MethodChannel("org.nember.wallet/clipboard");
+  static Timer? _clearTimer;
 }
 
 class FakeClipboard implements ClipboardInterface {

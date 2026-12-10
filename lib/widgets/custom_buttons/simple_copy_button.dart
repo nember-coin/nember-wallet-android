@@ -17,6 +17,7 @@ import '../../notifications/show_flush_bar.dart';
 import '../../themes/stack_colors.dart';
 import '../../utilities/assets.dart';
 import '../../utilities/text_styles.dart';
+import '../../utilities/clipboard_interface.dart';
 
 class SimpleCopyButton extends StatelessWidget {
   const SimpleCopyButton({
@@ -30,7 +31,7 @@ class SimpleCopyButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () async {
-        await Clipboard.setData(ClipboardData(text: data));
+        await const ClipboardWrapper().setData(ClipboardData(text: data));
         if (context.mounted) {
           unawaited(
             showFloatingFlushBar(

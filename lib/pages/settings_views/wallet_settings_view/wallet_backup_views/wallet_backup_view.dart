@@ -44,6 +44,7 @@ import '../../../wallet_view/transaction_views/transaction_details_view.dart'
 import '../../sub_widgets/view_only_wallet_data_widget.dart';
 import 'cn_wallet_keys.dart';
 import 'wallet_xprivs.dart';
+import '../../../../nember/phone_safety.dart';
 
 class WalletBackupView extends ConsumerWidget {
   const WalletBackupView({
@@ -180,6 +181,7 @@ class _Mnemonic extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 12),
+        if (kNemberAllowSeedCopy) // Nember: write the words down
         SecondaryButton(
           label: "Copy",
           onPressed: () async {

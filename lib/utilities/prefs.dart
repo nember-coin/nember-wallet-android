@@ -1394,7 +1394,7 @@ class Prefs extends ChangeNotifier {
   }
 
   // mobile screen privacy
-  bool _privacyScreen = false;
+  bool _privacyScreen = true;
   bool get privacyScreen => _privacyScreen;
   set privacyScreen(bool privacyScreen) {
     if (_privacyScreen != privacyScreen) {
@@ -1414,11 +1414,11 @@ class Prefs extends ChangeNotifier {
               key: "privacyScreen",
             )
             as bool? ??
-        false;
+        true; // Nember: on unless the user turns it off
   }
 
   // android screen shot protection
-  bool _disableScreenShots = false;
+  bool _disableScreenShots = true;
   bool get disableScreenShots => _disableScreenShots;
   set disableScreenShots(bool disableScreenShots) {
     if (_disableScreenShots != disableScreenShots) {
@@ -1438,6 +1438,6 @@ class Prefs extends ChangeNotifier {
               key: "disableScreenShots",
             )
             as bool? ??
-        false;
+        true; // Nember: on unless the user turns it off
   }
 }

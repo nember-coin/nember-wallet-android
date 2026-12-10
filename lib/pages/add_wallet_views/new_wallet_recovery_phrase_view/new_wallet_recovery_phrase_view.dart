@@ -37,6 +37,7 @@ import '../../../widgets/desktop/desktop_scaffold.dart';
 import '../new_wallet_recovery_phrase_warning_view/new_wallet_recovery_phrase_warning_view.dart';
 import '../verify_recovery_phrase_view/verify_recovery_phrase_view.dart';
 import 'sub_widgets/mnemonic_table.dart';
+import '../../../nember/phone_safety.dart';
 
 class NewWalletRecoveryPhraseView extends ConsumerStatefulWidget {
   const NewWalletRecoveryPhraseView({
@@ -151,6 +152,7 @@ class _NewWalletRecoveryPhraseViewState
                   },
                 ),
                 actions: [
+                  if (kNemberAllowSeedCopy) // Nember: write the words down
                   Padding(
                     padding: const EdgeInsets.all(10),
                     child: AspectRatio(

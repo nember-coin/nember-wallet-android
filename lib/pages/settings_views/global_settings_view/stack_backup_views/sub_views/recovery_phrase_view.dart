@@ -21,6 +21,7 @@ import '../../../../../utilities/clipboard_interface.dart';
 import '../../../../../utilities/text_styles.dart';
 import '../../../../../widgets/custom_buttons/app_bar_icon_button.dart';
 import '../../../../add_wallet_views/new_wallet_recovery_phrase_view/sub_widgets/mnemonic_table.dart';
+import '../../../../../nember/phone_safety.dart';
 
 class RecoverPhraseView extends StatelessWidget {
   const RecoverPhraseView({
@@ -48,6 +49,7 @@ class RecoverPhraseView extends StatelessWidget {
           },
         ),
         actions: [
+          if (kNemberAllowSeedCopy) // Nember: write the words down
           Padding(
             padding: const EdgeInsets.all(10),
             child: AspectRatio(
