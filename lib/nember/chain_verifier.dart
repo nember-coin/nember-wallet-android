@@ -42,6 +42,13 @@ class NemberChainVerifier {
 
   int get verifiedHeight => checkpoint.height + _hashes.length;
 
+  /// Hash of the verified block at [height], or null if not verified.
+  String? hashAt(int height) {
+    if (height == checkpoint.height) return checkpoint.blockHash;
+    if (height <= checkpoint.height || height > verifiedHeight) return null;
+    return _hashes[height - checkpoint.height - 1];
+  }
+
   String get verifiedTipHash =>
       _hashes.isEmpty ? checkpoint.blockHash : _hashes.last;
 

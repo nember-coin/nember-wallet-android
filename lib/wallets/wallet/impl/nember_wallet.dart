@@ -1,10 +1,12 @@
 // Copyright (c) 2026 Nember developers
 // Based on dogecoin_wallet.dart from Stack Wallet (GPL-3.0).
 
+import 'package:electrum_adapter/electrum_adapter.dart';
 import 'package:isar_community/isar.dart';
 
 import '../../../nember/chain_verifier.dart';
 import '../../../nember/header_proofs.dart';
+import '../../../nember/server_cross_check.dart';
 import '../../../nember/tx_check.dart';
 
 import '../../../models/isar/models/blockchain_data/address.dart';
@@ -70,8 +72,53 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
     final height = await fetchChainHeight();
     if (_nemberProofsOn) {
       await _chainVerifier.syncTo(_nemberRequest, height);
+      await _nemberMaybeCrossCheck();
     }
     await info.updateCachedChainHeight(newHeight: height, isar: mainDB.isar);
+  }
+
+  DateTime? _nemberLastCrossCheck;
+
+  /// Asks the other public server for its tip at most every 10 minutes.
+  /// Never fails the refresh: if the other server cannot be reached the
+  /// result is "unknown".
+  Future<void> _nemberMaybeCrossCheck() async {
+    final now = DateTime.now();
+    if (_nemberLastCrossCheck != null &&
+        now.difference(_nemberLastCrossCheck!) < const Duration(minutes: 10)) {
+      return;
+    }
+    _nemberLastCrossCheck = now;
+    ElectrumClient? other;
+    NemberCrossCheck result;
+    try {
+      other = await ElectrumClient.connect(
+        host: nemberOtherServer(electrumXClient.host),
+        port: 50002,
+        acceptUnverified: false,
+        connectionTimeout: const Duration(seconds: 10),
+      );
+      final o = other;
+      result = await nemberCrossCheck(
+        other: (method, [params]) =>
+            o.request(method, params).timeout(const Duration(seconds: 20)),
+        coin: cryptoCurrency as Nember,
+        ourHeight: _chainVerifier.verifiedHeight,
+        ourHashAt: _chainVerifier.hashAt,
+      );
+    } catch (e) {
+      Logging.instance.w("Nember: second server check failed: $e");
+      result = const NemberCrossCheck(
+        NemberServerAgreement.unknown,
+        "the other server could not be reached",
+      );
+    } finally {
+      await other?.close().catchError((_) {});
+    }
+    if (result.state == NemberServerAgreement.disagree) {
+      Logging.instance.w("Nember: servers disagree: ${result.reason}");
+    }
+    nemberServerAgreement.value = result;
   }
 
   @override
