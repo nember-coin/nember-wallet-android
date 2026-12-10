@@ -79,11 +79,11 @@ void main() {
 
   test("refuses missing or odd replies", () async {
     for (final s in [
-      _FakeServer(version: okVersion, features: {}),
+      _FakeServer(version: okVersion, features: <String, dynamic>{}),
       _FakeServer(version: okVersion, features: {"genesis_hash": 42}),
       _FakeServer(version: okVersion, features: "<b>hello</b>"),
-      _FakeServer(version: "ElectrumX", features: {}),
-      _FakeServer(version: null, features: {}),
+      _FakeServer(version: "ElectrumX", features: <String, dynamic>{}),
+      _FakeServer(version: null, features: <String, dynamic>{}),
     ]) {
       await expectLater(
         nemberCheckNewConnection(s.request, coin),

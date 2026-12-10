@@ -3,8 +3,13 @@
 
 import 'package:isar_community/isar.dart';
 
+import '../../../nember/chain_verifier.dart';
+import '../../../nember/header_proofs.dart';
+import '../../../nember/tx_check.dart';
+
 import '../../../models/isar/models/blockchain_data/address.dart';
 import '../../../models/isar/models/blockchain_data/transaction.dart';
+import '../../../models/isar/models/blockchain_data/utxo.dart';
 import '../../../models/isar/models/blockchain_data/v2/input_v2.dart';
 import '../../../models/isar/models/blockchain_data/v2/output_v2.dart';
 import '../../../models/isar/models/blockchain_data/v2/transaction_v2.dart';
@@ -22,6 +27,69 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
     extends Bip39HDWallet<T>
     with ElectrumXInterface<T>, ExtendedKeysInterface<T>, CoinControlInterface {
   NemberWallet(CryptoCurrencyNetwork network) : super(Nember(network) as T);
+
+  // ===========================================================================
+  // Nember: do not take the server's word for it.
+  //
+  // Before the wallet uses what a server says, the block headers from the
+  // built-in checkpoint to the tip are checked (link and EmberPow), every
+  // confirmed transaction is proved to be in its block (merkle proof), and
+  // the JSON of every transaction is checked against its raw bytes.
+  // The checkpoint is for the main network only.
+
+  late final NemberChainVerifier _chainVerifier = NemberChainVerifier(
+    genesisHash: cryptoCurrency.genesisHash,
+    genesisHeaderHex: "",
+  );
+
+  bool get _nemberProofsOn =>
+      cryptoCurrency.network == CryptoCurrencyNetwork.main;
+
+  Future<dynamic> _nemberRequest(String method, [dynamic params]) =>
+      electrumXClient.request(
+        command: method,
+        args: (params as List<dynamic>?) ?? const [],
+      );
+
+  Future<void> _nemberCheckTx(
+    Map<String, dynamic> tx,
+    String txid,
+    int? height,
+  ) async {
+    nemberCheckVerboseTx(tx, txid);
+    if (_nemberProofsOn && height != null && height > 0) {
+      if (height > _chainVerifier.verifiedHeight) {
+        await _chainVerifier.syncTo(_nemberRequest, height);
+      }
+      await _chainVerifier.proveTransaction(_nemberRequest, txid, height);
+    }
+  }
+
+  @override
+  Future<void> updateChainHeight() async {
+    final height = await fetchChainHeight();
+    if (_nemberProofsOn) {
+      await _chainVerifier.syncTo(_nemberRequest, height);
+    }
+    await info.updateCachedChainHeight(newHeight: height, isar: mainDB.isar);
+  }
+
+  @override
+  Future<UTXO> parseUTXO({required Map<String, dynamic> jsonUTXO}) async {
+    final txid = jsonUTXO["tx_hash"] as String;
+    final tx = await electrumXCachedClient.getTransaction(
+      txHash: txid,
+      verbose: true,
+      cryptoCurrency: cryptoCurrency,
+    );
+    await _nemberCheckTx(tx, txid, jsonUTXO["height"] as int?);
+    final value = jsonUTXO["value"];
+    if (value is! int ||
+        nemberOutputSats(tx, jsonUTXO["tx_pos"] as int) != BigInt.from(value)) {
+      throw NemberProofException("unspent output value differs");
+    }
+    return super.parseUTXO(jsonUTXO: jsonUTXO);
+  }
 
   @override
   int get maximumFeerate => 2500000; // 1000x default value
@@ -100,6 +168,12 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
           cryptoCurrency: cryptoCurrency,
         );
 
+        await _nemberCheckTx(
+          tx,
+          txHash["tx_hash"] as String,
+          txHash["height"] as int?,
+        );
+
         // Only tx to list once.
         if (allTransactions.indexWhere(
               (e) => e["txid"] == tx["txid"] as String,
@@ -142,6 +216,8 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
             txHash: txid,
             cryptoCurrency: cryptoCurrency,
           );
+          // The value spent comes from here, so it must match the raw bytes.
+          nemberCheckVerboseTx(inputTx, txid);
 
           final prevOutJson = Map<String, dynamic>.from(
             (inputTx["vout"] as List).firstWhere((e) => e["n"] == vout) as Map,
