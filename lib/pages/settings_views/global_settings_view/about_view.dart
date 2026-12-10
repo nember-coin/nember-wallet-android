@@ -23,6 +23,7 @@ import '../../../widgets/background.dart';
 import '../../../widgets/custom_buttons/app_bar_icon_button.dart';
 import '../../../widgets/custom_buttons/blue_text_button.dart';
 import '../../../widgets/rounded_white_container.dart';
+import '../../../nember/ui/about_view.dart';
 
 class AboutView extends ConsumerWidget {
   const AboutView({super.key});
@@ -31,6 +32,7 @@ class AboutView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (AppConfig.isNember) return const NemberAboutView();
     return Background(
       child: Scaffold(
         backgroundColor: Theme.of(context).extension<StackColors>()!.background,

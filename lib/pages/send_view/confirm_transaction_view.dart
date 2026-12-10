@@ -69,6 +69,8 @@ import 'sub_widgets/multi_recipient.dart';
 import 'sub_widgets/mwc_slatepack_dialog.dart';
 import 'sub_widgets/sending_transaction_dialog.dart';
 import 'sub_widgets/split_transaction_warning.dart';
+import '../../app_config.dart';
+import '../../nember/ui/notices.dart';
 
 class ConfirmTransactionView extends ConsumerStatefulWidget {
   const ConfirmTransactionView({
@@ -789,6 +791,11 @@ class _ConfirmTransactionViewState
                             labels: widget.recipientLabels,
                             labelStyle: STextStyles.smallMed12(context),
                             valueStyle: STextStyles.itemSubtitle12(context),
+                          )
+                        else if (AppConfig.isNember &&
+                            widget.txData.recipients?.firstOrNull != null)
+                          NemberAddressText(
+                            widget.txData.recipients!.first.address,
                           )
                         else
                           Text(

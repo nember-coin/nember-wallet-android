@@ -45,6 +45,8 @@ import '../../sub_widgets/view_only_wallet_data_widget.dart';
 import 'cn_wallet_keys.dart';
 import 'wallet_xprivs.dart';
 import '../../../../nember/phone_safety.dart';
+import '../../../../nember/texts.dart';
+import '../../../../nember/ui/notices.dart';
 
 class WalletBackupView extends ConsumerWidget {
   const WalletBackupView({
@@ -174,6 +176,10 @@ class _Mnemonic extends ConsumerWidget {
             ),
           ),
         ),
+        if (AppConfig.isNember) ...[
+          const SizedBox(height: 8),
+          const NemberNotice(NemberTexts.seedWarning, strong: true),
+        ],
         const SizedBox(height: 8),
         Expanded(
           child: SingleChildScrollView(

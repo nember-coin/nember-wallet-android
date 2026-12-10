@@ -38,6 +38,9 @@ import '../new_wallet_recovery_phrase_warning_view/new_wallet_recovery_phrase_wa
 import '../verify_recovery_phrase_view/verify_recovery_phrase_view.dart';
 import 'sub_widgets/mnemonic_table.dart';
 import '../../../nember/phone_safety.dart';
+import '../../../app_config.dart';
+import '../../../nember/texts.dart';
+import '../../../nember/ui/notices.dart';
 
 class NewWalletRecoveryPhraseView extends ConsumerStatefulWidget {
   const NewWalletRecoveryPhraseView({
@@ -262,6 +265,10 @@ class _NewWalletRecoveryPhraseViewState
                       ),
                     ),
                   ),
+                  if (AppConfig.isNember) ...[
+                    const SizedBox(height: 8),
+                    const NemberNotice(NemberTexts.seedWarning, strong: true),
+                  ],
                   SizedBox(
                     height: isDesktop ? 21 : 8,
                   ),

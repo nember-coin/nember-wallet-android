@@ -230,7 +230,8 @@ class AdvancedSettingsView extends StatelessWidget {
                       },
                     ),
                   ),
-                const SizedBox(height: 8),
+                if (!AppConfig.isNember) const SizedBox(height: 8),
+                if (!AppConfig.isNember)
                 RoundedWhiteContainer(
                   padding: const EdgeInsets.all(0),
                   child: Consumer(

@@ -116,6 +116,7 @@ import 'sub_widgets/wallet_summary.dart';
 import 'transaction_views/all_transactions_view.dart';
 import 'transaction_views/tx_v2/all_transactions_v2_view.dart';
 import 'transaction_views/tx_v2/transaction_v2_list.dart';
+import '../../nember/ui/notices.dart';
 
 /// [eventBus] should only be set during testing
 class WalletView extends ConsumerStatefulWidget {
@@ -799,6 +800,7 @@ class _WalletViewState extends ConsumerState<WalletView> {
                         .background,
                     child: Column(
                       children: [
+                        if (AppConfig.isNember) const NemberStatusBanner(),
                         const SizedBox(height: 10),
                         Center(
                           child: Padding(

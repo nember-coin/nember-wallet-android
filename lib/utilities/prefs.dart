@@ -830,7 +830,8 @@ class Prefs extends ChangeNotifier {
   // allow external network calls such as exchange data and price info
   bool _externalCalls = true;
 
-  bool get externalCalls => _externalCalls;
+  // Nember Wallet never makes price or exchange calls.
+  bool get externalCalls => !AppConfig.isNember && _externalCalls;
 
   set externalCalls(bool externalCalls) {
     if (_externalCalls != externalCalls) {

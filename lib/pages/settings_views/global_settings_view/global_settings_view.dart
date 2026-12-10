@@ -129,7 +129,9 @@ class GlobalSettingsView extends StatelessWidget {
                                       ).pushNamed(SecurityView.routeName);
                                     },
                                   ),
-                                  const SizedBox(height: 8),
+                                  if (!AppConfig.isNember)
+                                    const SizedBox(height: 8),
+                                  if (!AppConfig.isNember)
                                   SettingsListButton(
                                     iconAssetName: Assets.svg.dollarSign,
                                     iconSize: 18,
@@ -151,7 +153,9 @@ class GlobalSettingsView extends StatelessWidget {
                                       );
                                     },
                                   ),
-                                  const SizedBox(height: 8),
+                                  if (!AppConfig.isNember)
+                                    const SizedBox(height: 8),
+                                  if (!AppConfig.isNember)
                                   SettingsListButton(
                                     iconAssetName: Assets.svg.tor,
                                     iconSize: 18,
@@ -265,7 +269,9 @@ class GlobalSettingsView extends StatelessWidget {
                                         ),
                                       ],
                                     ),
-                                  const SizedBox(height: 8),
+                                  if (!AppConfig.isNember)
+                                    const SizedBox(height: 8),
+                                  if (!AppConfig.isNember)
                                   SettingsListButton(
                                     iconAssetName: Assets.svg.questionMessage,
                                     iconSize: 16,

@@ -37,6 +37,9 @@ abstract class AppConfig {
 
   static bool get isSingleCoinApp => coins.length == 1;
 
+  // Nember Wallet: no price, exchange or other third-party calls.
+  static bool get isNember => _prefix == "Nember";
+
   static CryptoCurrency? getCryptoCurrencyFor(String coinIdentifier) {
     try {
       return coins.firstWhere((e) => e.identifier == coinIdentifier);

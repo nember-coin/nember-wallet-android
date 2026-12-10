@@ -17,6 +17,8 @@ import 'package:flutter_svg/svg.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_config.dart';
+import '../db/hive/db.dart';
+import '../nember/ui/notices.dart';
 import '../pages_desktop_specific/password/create_password_view.dart';
 import '../themes/stack_colors.dart';
 import '../themes/theme_providers.dart';
@@ -26,6 +28,7 @@ import '../utilities/util.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/background.dart';
 import '../widgets/desktop/secondary_button.dart';
+import 'pinpad_views/create_pin_view.dart';
 import 'stack_privacy_calls.dart';
 
 class IntroView extends ConsumerStatefulWidget {
@@ -191,6 +194,9 @@ class PrivacyAndTOSText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (AppConfig.isNember) {
+      return NemberIntroNotice(isDesktop: isDesktop);
+    }
     final fontSize = isDesktop ? 18.0 : 12.0;
     return RichText(
       textAlign: TextAlign.center,
@@ -246,6 +252,16 @@ class GetStartedButton extends StatelessWidget {
             context,
           ).extension<StackColors>()!.getPrimaryEnabledButtonStyle(context),
           onPressed: () {
+            if (AppConfig.isNember) {
+              // No price or exchange calls, so there is nothing to choose.
+              DB.instance.put<dynamic>(
+                boxName: DB.boxNamePrefs,
+                key: "externalCalls",
+                value: false,
+              );
+              Navigator.of(context).pushNamed(CreatePinView.routeName);
+              return;
+            }
             Prefs.instance.externalCalls = true;
             Navigator.of(
               context,
