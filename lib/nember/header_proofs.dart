@@ -44,8 +44,11 @@ class NemberProofException implements Exception {
   String toString() => "NemberProofException: $reason";
 }
 
+final RegExp _hexOnly = RegExp(r'^[0-9a-fA-F]*$');
+
 Uint8List hexToBytes(String hex) {
   if (hex.length.isOdd) throw NemberProofException("odd hex length");
+  if (!_hexOnly.hasMatch(hex)) throw NemberProofException("bad hex");
   final out = Uint8List(hex.length ~/ 2);
   for (int i = 0; i < out.length; i++) {
     final v = int.tryParse(hex.substring(2 * i, 2 * i + 2), radix: 16);

@@ -13,7 +13,7 @@ final _coin = Nember(CryptoCurrencyNetwork.main);
 
 final _rows = {
   for (final l in File(
-    "test/nember/fixtures/headers_11950_12000.txt",
+    "test/nember/fixtures/headers_11750_12000.txt",
   ).readAsLinesSync().where((l) => l.trim().isNotEmpty))
     int.parse(l.split(" ")[0]): (hash: l.split(" ")[1], hex: l.split(" ")[2]),
 };

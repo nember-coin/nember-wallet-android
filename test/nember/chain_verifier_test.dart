@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Nember developers
 //
 // The chain verifier against a fake server made of real main-network
-// headers 11950..12000 (from a Nember node, fixtures/headers_11950_12000.txt).
+// headers 11750..12000 (from a Nember node, fixtures/headers_11750_12000.txt).
 // The checkpoint used here is a test one at 11960: its root is made from a
 // made-up branch, which is enough to test the logic.
 
@@ -19,7 +19,7 @@ class _Row {
   final String header;
 }
 
-final _rows = File("test/nember/fixtures/headers_11950_12000.txt")
+final _rows = File("test/nember/fixtures/headers_11750_12000.txt")
     .readAsLinesSync()
     .where((l) => l.trim().isNotEmpty)
     .map((l) {
@@ -78,11 +78,15 @@ class _FakeServer {
   }
 }
 
+// Phone clock a little after block 12000.
+int _clock = 1796911773 + 600;
+
 NemberChainVerifier _verifier() {
   final coin = Nember(CryptoCurrencyNetwork.main);
   return NemberChainVerifier(
     genesisHash: coin.genesisHash,
     genesisHeaderHex: "",
+    nowSeconds: () => _clock,
     checkpoint: (
       height: _cpHeight,
       blockHash: _at(_cpHeight).hash,
@@ -97,7 +101,7 @@ NemberChainVerifier _verifier() {
 
 void main() {
   test("fixture is a linked run of real headers", () {
-    expect(_rows.first.height, 11950);
+    expect(_rows.first.height, 11750);
     expect(_rows.last.height, 12000);
   });
 
@@ -123,7 +127,7 @@ void main() {
 
   test("refuses a server behind the checkpoint", () async {
     await expectLater(
-      _verifier().syncTo(_FakeServer(tip: 11950).request, 11950),
+      _verifier().syncTo(_FakeServer(tip: 11900).request, 11900),
       throwsA(isA<NemberProofException>()),
     );
   });
@@ -191,5 +195,44 @@ void main() {
     await v.syncTo(s.request, 11995);
     expect(v.verifiedHeight, 11995);
     expect(v.verifiedTipHash, _at(11995).hash);
+  });
+
+  test("refuses headers from the future", () async {
+    final saved = _clock;
+    _clock = 1796911773 - 3 * 3600;
+    try {
+      await expectLater(
+        _verifier().syncTo(_FakeServer(tip: 12000).request, 12000),
+        throwsA(isA<NemberProofException>()),
+      );
+    } finally {
+      _clock = saved;
+    }
+  });
+
+  test("refuses a server that claims a tip it does not send", () async {
+    final s = _FakeServer(tip: 12000);
+    await expectLater(
+      _verifier().syncTo(s.request, 12100),
+      throwsA(isA<NemberProofException>()),
+    );
+  });
+
+  test("reports where a reorganisation started", () async {
+    final s = _FakeServer(tip: 12000);
+    final v = _verifier();
+    await v.syncTo(s.request, 12000);
+    expect(v.takeReorgHeight(), isNull);
+    s.tip = 11995;
+    await v.syncTo(s.request, 11995);
+    expect(v.takeReorgHeight(), 11996);
+    expect(v.takeReorgHeight(), isNull);
+  });
+
+  test("two syncs at once do not trip over each other", () async {
+    final s = _FakeServer(tip: 12000);
+    final v = _verifier();
+    await Future.wait([v.syncTo(s.request, 12000), v.syncTo(s.request, 12000)]);
+    expect(v.verifiedTipHash, _at(12000).hash);
   });
 }
