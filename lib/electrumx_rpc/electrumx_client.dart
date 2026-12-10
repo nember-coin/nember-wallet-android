@@ -23,6 +23,7 @@ import 'package:stream_channel/stream_channel.dart';
 import '../app_config.dart';
 import '../exceptions/electrumx/no_such_transaction.dart';
 import '../models/electrumx_response/spark_models.dart';
+import '../nember/server_guard.dart';
 import '../services/event_bus/events/global/tor_connection_status_changed_event.dart';
 import '../services/event_bus/events/global/tor_status_changed_event.dart';
 import '../services/event_bus/global_event_bus.dart';
@@ -322,7 +323,22 @@ class ElectrumXClient {
           );
         }
 
-        await newClient.request('server.version');
+        if (cryptoCurrency is Nember) {
+          // Nember: identify the app and refuse servers of another chain
+          // before the wallet sends any request to them.
+          try {
+            await nemberCheckNewConnection(
+              newClient.request,
+              cryptoCurrency as Nember,
+            );
+          } catch (_) {
+            await newClient.close();
+            _electrumAdapterChannel = null;
+            rethrow;
+          }
+        } else {
+          await newClient.request('server.version');
+        }
 
         await ClientManager.sharedInstance.addClient(
           newClient,
@@ -331,6 +347,31 @@ class ElectrumXClient {
         );
       }
     });
+  }
+
+  /// Connects if needed. A server that fails the Nember connection checks
+  /// is skipped and the next failover server is tried.
+  Future<void> _checkElectrumAdapterWithFailover() async {
+    while (true) {
+      try {
+        if (_requireMutex) {
+          await _torConnectingLock.protect(
+            () async => await checkElectrumAdapter(),
+          );
+        } else {
+          await checkElectrumAdapter();
+        }
+        return;
+      } on NemberServerRejectedException catch (e) {
+        Logging.instance.w("Server rejected: ${e.reason}");
+        if (currentFailoverIndex < _failovers.length - 1) {
+          currentFailoverIndex++;
+          continue;
+        }
+        currentFailoverIndex = -1;
+        rethrow;
+      }
+    }
   }
 
   /// Send raw rpc command
@@ -345,13 +386,7 @@ class ElectrumXClient {
       throw WifiOnlyException();
     }
 
-    if (_requireMutex) {
-      await _torConnectingLock.protect(
-        () async => await checkElectrumAdapter(),
-      );
-    } else {
-      await checkElectrumAdapter();
-    }
+    await _checkElectrumAdapterWithFailover();
 
     try {
       final response = await getElectrumAdapter()!.request(command, args);
@@ -438,13 +473,7 @@ class ElectrumXClient {
       throw WifiOnlyException();
     }
 
-    if (_requireMutex) {
-      await _torConnectingLock.protect(
-        () async => await checkElectrumAdapter(),
-      );
-    } else {
-      await checkElectrumAdapter();
-    }
+    await _checkElectrumAdapterWithFailover();
 
     try {
       final futures = <Future<dynamic>>[];

@@ -32,14 +32,24 @@ class NodeService extends ChangeNotifier {
   NodeService({required this.secureStorageInterface});
 
   Future<void> updateDefaults() async {
-    // hack
-    if (AppConfig.coins.where((e) => e.identifier == "firo").isNotEmpty) {
-      final others = [
-        "electrumx01.firo.org",
-        "electrumx02.firo.org",
-        "electrumx03.firo.org",
-        "electrumx.firo.org",
-      ];
+    // hack: extra failover servers for coins that have more than one.
+    const extraFailovers = {
+      "firo": (
+        hosts: [
+          "electrumx01.firo.org",
+          "electrumx02.firo.org",
+          "electrumx03.firo.org",
+          "electrumx.firo.org",
+        ],
+        tor: true,
+      ),
+      "nember": (hosts: ["electrum2.nember.org"], tor: false),
+    };
+    for (final entry in extraFailovers.entries) {
+      if (AppConfig.coins.where((e) => e.identifier == entry.key).isEmpty) {
+        continue;
+      }
+      final others = entry.value.hosts;
       const port = 50002;
       const idPrefix = "not_a_real_default_but_temp";
 
@@ -59,10 +69,10 @@ class NodeService extends ChangeNotifier {
             id: _id,
             useSSL: true,
             enabled: true,
-            coinName: "firo",
+            coinName: entry.key,
             isFailover: true,
             isDown: false,
-            torEnabled: true,
+            torEnabled: entry.value.tor,
             clearnetEnabled: true,
             isPrimary: false,
           );
@@ -198,9 +208,9 @@ class NodeService extends ChangeNotifier {
   }
 
   List<NodeModel> failoverNodesFor({required CryptoCurrency currency}) {
-    return getNodesFor(
-      currency,
-    ).where((e) => e.isFailover && !e.isDown).toList();
+    return getNodesFor(currency)
+        .where((e) => e.isFailover && !e.isDown)
+        .toList();
   }
 
   /// Adds a new node to the database.
