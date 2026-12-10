@@ -54,7 +54,7 @@ class MainActivity: FlutterFragmentActivity() {
                         extras.putBoolean("android.content.extra.IS_SENSITIVE", true)
                     }
                     clip.description.extras = extras
-                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val cm = applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboardListener?.let { cm.removePrimaryClipChangedListener(it) }
                     clipboardHandler.removeCallbacksAndMessages(null)
                     cm.setPrimaryClip(clip)

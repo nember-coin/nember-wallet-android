@@ -113,4 +113,74 @@ void main() {
     expect(() => merkleRootFromBranch(_payment, const [], -1), _refused);
     expect(merkleRootFromBranch(_payment, const [], 0), _payment);
   });
+
+  test("addresses come from the scripts and match the server's", () {
+    for (final id in [_coinbase, _payment]) {
+      final server = _load(id);
+      final tx = _load(id);
+      nemberCheckVerboseTx(tx, id);
+      final ours = tx["vout"] as List;
+      final theirs = server["vout"] as List;
+      for (int i = 0; i < ours.length; i++) {
+        final spk = (theirs[i] as Map)["scriptPubKey"] as Map;
+        final expected =
+            spk["addresses"] ?? [if (spk["address"] != null) spk["address"]];
+        expect(
+          (ours[i] as Map)["scriptPubKey"]["addresses"],
+          expected,
+          reason: "$id:$i",
+        );
+      }
+    }
+  });
+
+  test("a made-up address, value or coinbase flag in the JSON is not used", () {
+    final tx = _load(_payment);
+    final o = (tx["vout"] as List).first as Map;
+    (o["scriptPubKey"] as Map)["addresses"] = ["NSomebodyElse"];
+    (o["scriptPubKey"] as Map)["address"] = "NSomebodyElse";
+    tx["is_coinbase"] = true;
+    tx["iscoinbase"] = true;
+    nemberCheckVerboseTx(tx, _payment);
+    final clean = (tx["vout"] as List).first as Map;
+    expect(clean["scriptPubKey"]["addresses"], [
+      "NV6CWDgFh29N5pE5rAVfXacXx8Xf3r9u57",
+    ]);
+    expect(clean["value"], "13.32005000");
+    expect(clean["valueSat"], 1332005000);
+    expect(tx.containsKey("is_coinbase"), isFalse);
+    expect(tx.containsKey("iscoinbase"), isFalse);
+    expect(nemberOutputSats(tx, 0), BigInt.from(1332005000));
+  });
+
+  test("refuses value and valueSat that disagree", () {
+    final tx = _load(_payment);
+    ((tx["vout"] as List).first as Map)["value"] = 99.0;
+    expect(() => nemberCheckVerboseTx(tx, _payment), _refused);
+    final tx2 = _load(_payment);
+    ((tx2["vout"] as List).first as Map)["value"] = "1e3";
+    ((tx2["vout"] as List).first as Map).remove("valueSat");
+    expect(() => nemberCheckVerboseTx(tx2, _payment), _refused);
+  });
+
+  test("coinbase stays coinbase, a payment stays a payment", () {
+    final cb = _load(_coinbase);
+    nemberCheckVerboseTx(cb, _coinbase);
+    expect(((cb["vin"] as List).single as Map).containsKey("coinbase"), isTrue);
+    final pay = _load(_payment);
+    nemberCheckVerboseTx(pay, _payment);
+    for (final v in pay["vin"] as List) {
+      expect((v as Map).containsKey("coinbase"), isFalse);
+    }
+  });
+
+  test("refuses a 64-byte transaction", () {
+    final tx = {
+      "hex": "00" * 64,
+      "txid": "",
+      "vin": <dynamic>[],
+      "vout": <dynamic>[],
+    };
+    expect(() => nemberCheckVerboseTx(tx, "00" * 32), _refused);
+  });
 }

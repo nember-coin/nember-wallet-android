@@ -4,19 +4,24 @@
 // A server sends transactions as JSON ("verbose") with the raw bytes in
 // "hex". The txid is the hash of the raw bytes (without witness data), so
 // the raw bytes cannot be faked for a given txid, but the JSON fields next
-// to them can. This checks that the JSON the wallet reads says the same as
-// the raw bytes. It has its own small, strict reader of the bytes.
+// to them can. This checks that the JSON says the same as the raw bytes,
+// then rewrites the fields the wallet reads (values, addresses, inputs,
+// coinbase flag) from the raw bytes, so nothing else the server added is
+// used. It has its own small, strict reader of the bytes.
 
 import 'dart:typed_data';
 
+import 'package:bs58check/bs58check.dart' as bs58check;
 import 'package:crypto/crypto.dart' as crypto;
 
 import 'header_proofs.dart';
 
 class _In {
-  _In(this.prevTxid, this.prevN);
+  _In(this.prevTxid, this.prevN, this.scriptSig, this.sequence);
   final String prevTxid;
   final int prevN;
+  final String scriptSig;
+  final int sequence;
 }
 
 class _Out {
@@ -26,8 +31,10 @@ class _Out {
 }
 
 class _ParsedTx {
-  _ParsedTx(this.txid, this.inputs, this.outputs);
+  _ParsedTx(this.version, this.txid, this.wtxid, this.inputs, this.outputs);
+  final int version;
   final String txid;
+  final String wtxid;
   final List<_In> inputs;
   final List<_Out> outputs;
 
@@ -80,6 +87,8 @@ class _Reader {
 }
 
 _ParsedTx _parse(Uint8List raw) {
+  // A 64-byte transaction could pass for an inner node of a merkle tree.
+  if (raw.length == 64) throw NemberProofException("64-byte transaction");
   final r = _Reader(raw);
   final version = r.take(4);
   final bool witness;
@@ -95,9 +104,9 @@ _ParsedTx _parse(Uint8List raw) {
   for (int i = 0; i < nIn; i++) {
     final prev = r.take(32);
     final n = r.u32();
-    r.take(r.varint()); // scriptSig
-    r.take(4); // sequence
-    inputs.add(_In(bytesToHex(prev.reversed.toList()), n));
+    final scriptSig = bytesToHex(r.take(r.varint()));
+    final sequence = r.u32();
+    inputs.add(_In(bytesToHex(prev.reversed.toList()), n, scriptSig, sequence));
   }
   final outputs = <_Out>[];
   final nOut = r.varint();
@@ -124,13 +133,59 @@ _ParsedTx _parse(Uint8List raw) {
     ...Uint8List.sublistView(raw, ioStart, ioEnd),
     ...lockTime,
   ];
-  final hash = crypto.sha256.convert(crypto.sha256.convert(legacy).bytes);
-  return _ParsedTx(bytesToHex(hash.bytes.reversed.toList()), inputs, outputs);
+  String hash256(List<int> b) => bytesToHex(
+    crypto.sha256
+        .convert(crypto.sha256.convert(b).bytes)
+        .bytes
+        .reversed
+        .toList(),
+  );
+  return _ParsedTx(
+    ByteData.sublistView(version).getUint32(0, Endian.little),
+    hash256(legacy),
+    hash256(raw),
+    inputs,
+    outputs,
+  );
+}
+
+/// Base58 address of a standard output script, or null.
+String? nemberScriptAddress(
+  String scriptHex, {
+  required int p2pkhPrefix,
+  required int p2shPrefix,
+}) {
+  final b = hexToBytes(scriptHex);
+  List<int>? payload;
+  if (b.length == 25 &&
+      b[0] == 0x76 &&
+      b[1] == 0xa9 &&
+      b[2] == 0x14 &&
+      b[23] == 0x88 &&
+      b[24] == 0xac) {
+    payload = [p2pkhPrefix, ...b.sublist(3, 23)];
+  } else if (b.length == 23 && b[0] == 0xa9 && b[1] == 0x14 && b[22] == 0x87) {
+    payload = [p2shPrefix, ...b.sublist(2, 22)];
+  }
+  return payload == null ? null : bs58check.encode(Uint8List.fromList(payload));
+}
+
+/// Exact decimal NEMB string of [sats], e.g. "13.32005000".
+String _coins(BigInt sats) {
+  final s = sats.toString().padLeft(9, "0");
+  return "${s.substring(0, s.length - 8)}.${s.substring(s.length - 8)}";
 }
 
 /// Throws [NemberProofException] unless [tx] is the transaction [txid] and
-/// its "vin"/"vout" fields match its raw bytes.
-void nemberCheckVerboseTx(Map<String, dynamic> tx, String txid) {
+/// its "vin"/"vout" fields match its raw bytes. Then rewrites "txid",
+/// "hash", "version", "vin" and "vout" from the raw bytes, with addresses
+/// worked out from the output scripts, and drops the server's coinbase flags.
+void nemberCheckVerboseTx(
+  Map<String, dynamic> tx,
+  String txid, {
+  int p2pkhPrefix = 0x35,
+  int p2shPrefix = 0x5c,
+}) {
   final hex = tx["hex"];
   if (hex is! String) throw NemberProofException("transaction has no hex");
   final parsed = _parse(hexToBytes(hex));
@@ -172,6 +227,45 @@ void nemberCheckVerboseTx(Map<String, dynamic> tx, String txid) {
       throw NemberProofException("transaction inputs differ");
     }
   }
+
+  tx["txid"] = parsed.txid;
+  tx["hash"] = parsed.wtxid;
+  tx["version"] = parsed.version;
+  tx.remove("is_coinbase");
+  tx.remove("is-coinbase");
+  tx.remove("iscoinbase");
+  tx["vin"] = [
+    for (final i in parsed.inputs)
+      parsed.isCoinbase
+          ? {"coinbase": i.scriptSig, "sequence": i.sequence}
+          : {
+              "txid": i.prevTxid,
+              "vout": i.prevN,
+              "scriptSig": {"hex": i.scriptSig},
+              "sequence": i.sequence,
+            },
+  ];
+  tx["vout"] = [
+    for (int n = 0; n < parsed.outputs.length; n++)
+      _cleanOutput(n, parsed.outputs[n], p2pkhPrefix, p2shPrefix),
+  ];
+}
+
+Map<String, dynamic> _cleanOutput(int n, _Out o, int p2pkh, int p2sh) {
+  final address = nemberScriptAddress(
+    o.script,
+    p2pkhPrefix: p2pkh,
+    p2shPrefix: p2sh,
+  );
+  return {
+    "n": n,
+    "value": _coins(o.value),
+    "valueSat": o.value.toInt(),
+    "scriptPubKey": {
+      "hex": o.script,
+      "addresses": [if (address != null) address],
+    },
+  };
 }
 
 /// Value in favils of output [n] of a checked verbose transaction.
@@ -183,18 +277,38 @@ BigInt nemberOutputSats(Map<String, dynamic> tx, int n) {
   return _sats(vout[n] as Map<dynamic, dynamic>);
 }
 
-/// Output value in favils from "valueSat", or exactly from "value".
+/// Output value in favils. "value" and "valueSat" must agree when both are
+/// there; at least one must be.
 BigInt _sats(Map<dynamic, dynamic> o) {
   final valueSat = o["valueSat"];
-  if (valueSat is int) return BigInt.from(valueSat);
   final value = o["value"];
-  if (value is num) {
-    // Decimal string from the number, never floating point maths.
-    final s = value is int ? "$value" : value.toStringAsFixed(8);
-    final parts = s.split(".");
-    final frac = (parts.length > 1 ? parts[1] : "").padRight(8, "0");
-    return BigInt.parse(parts[0]) * BigInt.from(100000000) +
-        BigInt.parse(frac.substring(0, 8));
+  BigInt? fromValue;
+  if (value is String) {
+    fromValue = _parseCoins(value);
+  } else if (value is num) {
+    fromValue = _parseCoins(value is int ? "$value" : value.toStringAsFixed(8));
+  } else if (value != null) {
+    throw NemberProofException("transaction output value is not a number");
   }
-  throw NemberProofException("transaction output has no value");
+  if (valueSat != null && valueSat is! int) {
+    throw NemberProofException("transaction output value is not a number");
+  }
+  final fromSat = valueSat == null ? null : BigInt.from(valueSat as int);
+  if (fromValue != null && fromSat != null && fromValue != fromSat) {
+    throw NemberProofException("transaction output values disagree");
+  }
+  final sats = fromSat ?? fromValue;
+  if (sats == null) {
+    throw NemberProofException("transaction output has no value");
+  }
+  return sats;
+}
+
+BigInt _parseCoins(String s) {
+  if (!RegExp(r'^[0-9]{1,11}(\.[0-9]{1,8})?$').hasMatch(s)) {
+    throw NemberProofException("transaction output value is not a number");
+  }
+  final parts = s.split(".");
+  final frac = (parts.length > 1 ? parts[1] : "").padRight(8, "0");
+  return BigInt.parse(parts[0]) * BigInt.from(100000000) + BigInt.parse(frac);
 }

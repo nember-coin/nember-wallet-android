@@ -19,6 +19,7 @@ import '../../../utilities/amount/amount.dart';
 import '../../../utilities/extensions/extensions.dart';
 import '../../../utilities/logger.dart';
 import '../../crypto_currency/crypto_currency.dart';
+import '../../models/tx_data.dart';
 import '../../crypto_currency/interfaces/electrumx_currency_interface.dart';
 import '../intermediate/bip39_hd_wallet.dart';
 import '../wallet_mixin_interfaces/coin_control_interface.dart';
@@ -53,28 +54,86 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
         args: (params as List<dynamic>?) ?? const [],
       );
 
+  /// Checks [tx] against its raw bytes and rewrites what the wallet reads
+  /// from them (see tx_check.dart).
+  void _nemberClean(Map<String, dynamic> tx, String txid) =>
+      nemberCheckVerboseTx(
+        tx,
+        txid,
+        p2pkhPrefix: cryptoCurrency.networkParams.p2pkhPrefix,
+        p2shPrefix: cryptoCurrency.networkParams.p2shPrefix,
+      );
+
   Future<void> _nemberCheckTx(
     Map<String, dynamic> tx,
     String txid,
     int? height,
   ) async {
-    nemberCheckVerboseTx(tx, txid);
-    if (_nemberProofsOn && height != null && height > 0) {
+    _nemberClean(tx, txid);
+    if (!_nemberProofsOn) return;
+    // Block hash and time only from the proved header.
+    tx.remove("blockhash");
+    tx.remove("blocktime");
+    tx.remove("time");
+    if (height != null && height > 0) {
       if (height > _chainVerifier.verifiedHeight) {
         await _chainVerifier.syncTo(_nemberRequest, height);
       }
       await _chainVerifier.proveTransaction(_nemberRequest, txid, height);
+      final block = await _chainVerifier.blockAt(_nemberRequest, height);
+      tx["blockhash"] = block.hash;
+      tx["blocktime"] = block.time;
     }
   }
 
   @override
   Future<void> updateChainHeight() async {
-    final height = await fetchChainHeight();
+    int height = await fetchChainHeight();
+    _nemberSpent = null;
     if (_nemberProofsOn) {
       await _chainVerifier.syncTo(_nemberRequest, height);
+      // Confirmations count only from headers the wallet has checked.
+      height = _chainVerifier.verifiedHeight;
+      await _nemberForgetDroppedBlocks();
       await _nemberMaybeCrossCheck();
     }
     await info.updateCachedChainHeight(newHeight: height, isar: mainDB.isar);
+  }
+
+  /// After a reorganisation, stored transactions from dropped blocks are
+  /// marked unconfirmed so that the next refresh proves them again.
+  Future<void> _nemberForgetDroppedBlocks() async {
+    final from = _chainVerifier.takeReorgHeight();
+    if (from == null) return;
+    final txs = await mainDB.isar.transactionV2s
+        .where()
+        .walletIdEqualTo(walletId)
+        .filter()
+        .heightGreaterThan(from - 1)
+        .findAll();
+    if (txs.isEmpty) return;
+    Logging.instance.w(
+      "Nember: ${txs.length} transactions were in dropped blocks",
+    );
+    await mainDB.updateOrPutTransactionV2s([
+      for (final t in txs) t.copyWith(height: -1),
+    ]);
+  }
+
+  /// Outpoints spent by transactions stored in this wallet ("txid:vout").
+  Set<String>? _nemberSpent;
+
+  Future<Set<String>> _nemberSpentOutpoints() async {
+    if (_nemberSpent != null) return _nemberSpent!;
+    final txs = await mainDB.isar.transactionV2s
+        .where()
+        .walletIdEqualTo(walletId)
+        .findAll();
+    return _nemberSpent = {
+      for (final t in txs)
+        for (final i in t.inputs)
+          if (i.outpoint != null) "${i.outpoint!.txid}:${i.outpoint!.vout}",
+    };
   }
 
   DateTime? _nemberLastCrossCheck;
@@ -130,12 +189,56 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
       cryptoCurrency: cryptoCurrency,
     );
     await _nemberCheckTx(tx, txid, jsonUTXO["height"] as int?);
+    final pos = jsonUTXO["tx_pos"];
     final value = jsonUTXO["value"];
-    if (value is! int ||
-        nemberOutputSats(tx, jsonUTXO["tx_pos"] as int) != BigInt.from(value)) {
+    if (pos is! int ||
+        value is! int ||
+        nemberOutputSats(tx, pos) != BigInt.from(value)) {
       throw NemberProofException("unspent output value differs");
     }
-    return super.parseUTXO(jsonUTXO: jsonUTXO);
+    // The output must pay one of this wallet's addresses (the address is
+    // worked out from the script, not taken from the server).
+    final owner =
+        ((tx["vout"] as List)[pos] as Map)["scriptPubKey"]["addresses"] as List;
+    final mine = (await fetchAddressesForElectrumXScan())
+        .map((a) => a.value)
+        .toSet();
+    if (owner.length != 1 || !mine.contains(owner.single)) {
+      throw NemberProofException("unspent output is not this wallet's");
+    }
+    final utxo = await super.parseUTXO(jsonUTXO: jsonUTXO);
+    // A server can list an output that a transaction of this wallet has
+    // already spent; never offer it for spending.
+    if ((await _nemberSpentOutpoints()).contains("$txid:$pos")) {
+      return utxo.copyWith(
+        isBlocked: true,
+        blockedReason: "Already spent by a transaction in this wallet.",
+      );
+    }
+    return utxo;
+  }
+
+  /// Sending is paused while the two public servers show different chains.
+  void _nemberCheckSendAllowed() {
+    if (_nemberProofsOn &&
+        nemberServerAgreement.value?.state == NemberServerAgreement.disagree) {
+      throw Exception(
+        "Sending is paused: the two Nember servers show different chains. "
+        "Please try again later.",
+      );
+    }
+  }
+
+  @override
+  Future<TxData> prepareSend({required TxData txData}) {
+    _nemberCheckSendAllowed();
+    return super.prepareSend(txData: txData);
+  }
+
+  @override
+  Future<TxData> confirmSend({required TxData txData}) {
+    _nemberCheckSendAllowed();
+    return super.confirmSend(txData: txData);
   }
 
   @override
@@ -263,8 +366,8 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
             txHash: txid,
             cryptoCurrency: cryptoCurrency,
           );
-          // The value spent comes from here, so it must match the raw bytes.
-          nemberCheckVerboseTx(inputTx, txid);
+          // The value and address spent come from here: use the raw bytes.
+          _nemberClean(inputTx, txid);
 
           final prevOutJson = Map<String, dynamic>.from(
             (inputTx["vout"] as List).firstWhere((e) => e["n"] == vout) as Map,

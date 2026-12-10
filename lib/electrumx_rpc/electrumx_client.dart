@@ -332,10 +332,19 @@ class ElectrumXClient {
               newClient.request,
               cryptoCurrency as Nember,
             );
-          } catch (_) {
+          } catch (e) {
             await newClient.close();
             _electrumAdapterChannel = null;
-            rethrow;
+            if (e is NemberServerRejectedException ||
+                e is SocketException ||
+                e is TimeoutException) {
+              rethrow;
+            }
+            // An error reply to the first checks: never show its text, and
+            // try the next server.
+            throw NemberServerRejectedException(
+              "server did not pass the first checks",
+            );
           }
         } else {
           await newClient.request('server.version');
