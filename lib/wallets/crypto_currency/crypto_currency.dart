@@ -19,6 +19,7 @@ export 'coins/mimblewimblecoin.dart';
 export 'coins/monero.dart';
 export 'coins/namecoin.dart';
 export 'coins/nano.dart';
+export 'coins/nember.dart';
 export 'coins/particl.dart';
 export 'coins/peercoin.dart';
 export 'coins/salvium.dart';
