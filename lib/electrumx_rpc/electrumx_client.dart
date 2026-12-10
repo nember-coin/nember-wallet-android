@@ -24,6 +24,7 @@ import '../app_config.dart';
 import '../exceptions/electrumx/no_such_transaction.dart';
 import '../models/electrumx_response/spark_models.dart';
 import '../nember/server_guard.dart';
+import '../nember/server_text.dart';
 import '../services/event_bus/events/global/tor_connection_status_changed_event.dart';
 import '../services/event_bus/events/global/tor_status_changed_event.dart';
 import '../services/event_bus/global_event_bus.dart';
@@ -403,6 +404,9 @@ class ElectrumXClient {
           );
         }
 
+        if (cryptoCurrency is Nember) {
+          throw NemberServerError(nemberRpcErrorText(response["error"]));
+        }
         throw Exception(
           "JSONRPC response\n"
           "     command: $command\n"
@@ -454,10 +458,23 @@ class ElectrumXClient {
         );
       } else {
         currentFailoverIndex = -1;
+        if (cryptoCurrency is Nember && _nemberFromServer(e)) {
+          // Never pass the server's own words on unchecked.
+          throw NemberServerError(nemberServerMessageOf(e));
+        }
         rethrow;
       }
     }
   }
+
+  /// Errors whose text a server wrote (not network or our own errors).
+  bool _nemberFromServer(Object e) =>
+      e is! NemberServerError &&
+      e is! NemberServerRejectedException &&
+      e is! NoSuchTransactionException &&
+      e is! SocketException &&
+      e is! TimeoutException &&
+      e.toString().contains("JSON-RPC error");
 
   /// send a batch request with [command] where [args] is a
   /// map of <request id string : arguments list>
@@ -541,6 +558,9 @@ class ElectrumXClient {
         );
       } else {
         currentFailoverIndex = -1;
+        if (cryptoCurrency is Nember && _nemberFromServer(e)) {
+          throw NemberServerError(nemberServerMessageOf(e));
+        }
         rethrow;
       }
     }
