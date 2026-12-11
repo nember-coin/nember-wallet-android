@@ -315,8 +315,11 @@ class _WalletNetworkSettingsViewState
     //   },
     // );
 
-    // Initialize the TorConnectionStatus.
-    _torConnectionStatus = ref.read(pTorService).status;
+    // Initialize the TorConnectionStatus. Builds without the Tor feature
+    // throw from pTorService, so only read it when Tor is available.
+    _torConnectionStatus = AppConfig.hasFeature(AppFeature.tor)
+        ? ref.read(pTorService).status
+        : TorConnectionStatus.disconnected;
 
     super.initState();
   }

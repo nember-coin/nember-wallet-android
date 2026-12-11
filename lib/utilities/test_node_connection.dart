@@ -225,7 +225,10 @@ Future<bool> testNodeConnection({
           port: formData.port!,
           useSSL: formData.useSSL!,
           overridePrefs: read(prefsChangeNotifierProvider),
-          overrideTorService: read(pTorService),
+          // Builds without the Tor feature throw from pTorService.
+          overrideTorService: AppConfig.hasFeature(AppFeature.tor)
+              ? read(pTorService)
+              : null,
         );
       } catch (_) {
         testPassed = false;
