@@ -205,13 +205,15 @@ class Nember extends Bip39HDCurrency with ElectrumXCurrencyInterface {
         );
 
       case CryptoCurrencyNetwork.test:
-        // Development builds only: a local test server.
+        // Development builds only: a local test server on the developer's
+        // machine, reached from the emulator. Plain TCP: the local server has
+        // no certificate, and test coins have no value.
         return NodeModel(
           host: "10.0.2.2", // the emulator's address for the host machine
-          port: 50004,
+          port: 51001,
           name: DefaultNodes.defaultName,
           id: DefaultNodes.buildId(this),
-          useSSL: true,
+          useSSL: false,
           enabled: true,
           coinName: identifier,
           isFailover: true,
