@@ -100,7 +100,11 @@ class ElectrumXClient {
       .getClient(cryptoCurrency: cryptoCurrency, netType: netType);
 
   late Prefs _prefs;
-  late TorService _torService;
+  // Resolved lazily: builds without the Tor feature throw from
+  // TorService.sharedInstance, so only touch it when Tor is in use.
+  TorService? _torServiceOverride;
+  TorService get _torService =>
+      _torServiceOverride ?? TorService.sharedInstance;
 
   late final List<ElectrumXNode> _failovers;
   int currentFailoverIndex = -1;
@@ -136,7 +140,7 @@ class ElectrumXClient {
     EventBus? globalEventBusForTesting,
   }) {
     _prefs = prefs;
-    _torService = torService ?? TorService.sharedInstance;
+    _torServiceOverride = torService;
     _host = host;
     _port = port;
     _useSSL = useSSL;
