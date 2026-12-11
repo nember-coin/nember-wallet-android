@@ -7,6 +7,7 @@ import 'package:isar_community/isar.dart';
 import '../../../nember/chain_verifier.dart';
 import '../../../nember/header_proofs.dart';
 import '../../../nember/server_cross_check.dart';
+import '../../../nember/tls_pin.dart';
 import '../../../nember/tx_check.dart';
 
 import '../../../models/isar/models/blockchain_data/address.dart';
@@ -151,11 +152,18 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
     ElectrumClient? other;
     NemberCrossCheck result;
     try {
-      other = await ElectrumClient.connect(
-        host: nemberOtherServer(electrumXClient.host),
-        port: 50002,
-        acceptUnverified: false,
-        connectionTimeout: const Duration(seconds: 10),
+      final otherHost = nemberOtherServer(electrumXClient.host);
+      other = ElectrumClient(
+        await nemberConnect(
+          otherHost,
+          port: 50002,
+          useSSL: true,
+          timeout: const Duration(seconds: 10),
+        ),
+        otherHost,
+        50002,
+        true,
+        null,
       );
       final o = other;
       result = await nemberCrossCheck(

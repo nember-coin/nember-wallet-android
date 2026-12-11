@@ -6,6 +6,7 @@ import '../../app_config.dart';
 import '../../services/event_bus/events/global/tor_connection_status_changed_event.dart';
 import '../../services/tor_service.dart';
 import '../logger.dart';
+import '../../nember/tls_pin.dart';
 import '../prefs.dart';
 
 Future<bool> checkElectrumServer({
@@ -43,8 +44,16 @@ Future<bool> checkElectrumServer({
       }
     }
 
-    final client =
-        await ElectrumClient.connect(
+    // Nember: the official servers must also show the pinned key.
+    final client = proxyInfo == null && nemberPinsFor(host) != null
+        ? ElectrumClient(
+            await nemberConnect(host, port: port, useSSL: useSSL),
+            host,
+            port,
+            useSSL,
+            null,
+          )
+        : await ElectrumClient.connect(
           host: host,
           port: port,
           useSSL: useSSL && !host.endsWith('.onion'),

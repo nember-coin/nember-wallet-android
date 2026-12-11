@@ -24,6 +24,7 @@ import '../app_config.dart';
 import '../exceptions/electrumx/no_such_transaction.dart';
 import '../models/electrumx_response/spark_models.dart';
 import '../nember/server_guard.dart';
+import '../nember/tls_pin.dart';
 import '../nember/server_text.dart';
 import '../services/event_bus/events/global/tor_connection_status_changed_event.dart';
 import '../services/event_bus/events/global/tor_status_changed_event.dart';
@@ -298,15 +299,24 @@ class ElectrumXClient {
         useUseSSL = _failovers[currentFailoverIndex].useSSL;
       }
 
-      _electrumAdapterChannel ??= await electrum_adapter.connect(
-        useHost,
-        port: usePort,
-        connectionTimeout: connectionTimeoutForSpecialCaseJsonRPCClients,
-        aliveTimerDuration: connectionTimeoutForSpecialCaseJsonRPCClients,
-        acceptUnverified: false,
-        useSSL: useUseSSL,
-        proxyInfo: proxyInfo,
-      );
+      // Nember: own connect with the key pin for the official servers
+      // (Nember builds have no Tor, so there is never a proxy).
+      _electrumAdapterChannel ??= cryptoCurrency is Nember && proxyInfo == null
+          ? await nemberConnect(
+              useHost,
+              port: usePort,
+              useSSL: useUseSSL,
+              timeout: connectionTimeoutForSpecialCaseJsonRPCClients,
+            )
+          : await electrum_adapter.connect(
+              useHost,
+              port: usePort,
+              connectionTimeout: connectionTimeoutForSpecialCaseJsonRPCClients,
+              aliveTimerDuration: connectionTimeoutForSpecialCaseJsonRPCClients,
+              acceptUnverified: false,
+              useSSL: useUseSSL,
+              proxyInfo: proxyInfo,
+            );
 
       if (getElectrumAdapter() == null) {
         final ElectrumClient newClient;
