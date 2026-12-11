@@ -7,7 +7,11 @@
 # and app mark. The theme keeps the id "light" because the app installs that
 # slot when theme selection is off; it is a dark theme.
 #
-# Usage: python3 tool/nember_theme.py <coin-svg> <out-zip>
+# The balance card uses a dark card image (charcoal with an ember glow
+# and faint fins, like the coin) instead of a flat colour; its source is
+# asset_sources/other/wallet_card/nember/card.svg.
+#
+# Usage: python3 tool/nember_theme.py <coin-svg> <card-png> <out-zip>
 
 import json
 import sys
@@ -58,7 +62,7 @@ DARK_ON_EMBER = [
 ]
 
 
-def main(coin_svg: str, out: str) -> None:
+def main(coin_svg: str, card_png: str, out: str) -> None:
     src = zipfile.ZipFile(SRC)
     theme = json.loads(src.read("theme.json"))
     theme["name"] = "Nember"
@@ -76,9 +80,23 @@ def main(coin_svg: str, out: str) -> None:
     colors["accent_color_orange"] = EMBER
     colors["warning_foreground"] = AMBER
     colors["warning_background"] = "0xFF33261A"
-    colors["coin"] = {"nember": EMBER}
+    # Balance card: light text on the dark card image; the coin colour is
+    # only the fallback under it, so keep it dark too.
+    colors["coin"] = {"nember": SLATE}
+    colors["text_favorite"] = SNOW
+    # Disabled primary buttons read as inactive, not as washed-out ember.
+    colors["button_back_primary_disabled"] = SLATE
+    colors["button_back_border_disabled"] = SLATE
+    colors["button_text_primary_disabled"] = "0xFF6E6D6B"
+    colors["button_text_disabled"] = "0xFF6E6D6B"
+    # Quieter surfaces, one step apart.
+    colors["popup_bg"] = "0xFF21242A"
+    colors["text_field_default_bg"] = "0xFF1F2227"
+    colors["text_field_active_bg"] = SLATE
+    colors["bottom_nav_back"] = "0xFF1B1E23"
 
     coin = "svg/coin_icons/nember.svg"
+    card = "png/cards/nember.png"
     assets = theme["assets"]
     for key in ("stack", "stack_icon", "coin_placeholder"):
         assets[key] = coin
@@ -86,6 +104,7 @@ def main(coin_svg: str, out: str) -> None:
         "icons": {"nember": coin},
         "images": {"nember": coin},
         "secondaries": {"nember": coin},
+        "cards": {"nember": card},
     }
     # Drop upstream per-coin keys (old theme format).
     for k in list(assets):
@@ -102,8 +121,9 @@ def main(coin_svg: str, out: str) -> None:
                 continue
             z.writestr(src.getinfo(name), src.read(name))
         z.write(coin_svg, "assets/" + coin)
+        z.write(card_png, "assets/" + card)
         z.writestr("theme.json", json.dumps(theme, indent=1))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], sys.argv[3])
