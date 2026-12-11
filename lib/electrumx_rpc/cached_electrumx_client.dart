@@ -15,6 +15,11 @@ import '../utilities/logger.dart';
 import '../wallets/crypto_currency/crypto_currency.dart';
 import 'electrumx_client.dart';
 
+// Nember checks every transaction against its raw bytes (see
+// lib/nember/tx_check.dart), so it keeps "hex"; other coins drop it.
+// Copyright (c) 2026 Nember developers
+bool _keepsRawTx(CryptoCurrency coin) => coin is Nember;
+
 class CachedElectrumXClient {
   final ElectrumXClient electrumXClient;
 
@@ -50,7 +55,7 @@ class CachedElectrumXClient {
         final Map<String, dynamic> result = await electrumXClient
             .getTransaction(txHash: txHash, verbose: verbose);
 
-        result.remove("hex");
+        if (!_keepsRawTx(cryptoCurrency)) result.remove("hex");
         result.remove("lelantusData");
         result.remove("sparkData");
 
@@ -100,7 +105,7 @@ class CachedElectrumXClient {
         );
 
         for (final tx in txns) {
-          tx.remove("hex");
+          if (!_keepsRawTx(cryptoCurrency)) tx.remove("hex");
           tx.remove("lelantusData");
           tx.remove("sparkData");
 
