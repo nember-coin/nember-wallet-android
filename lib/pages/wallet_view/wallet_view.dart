@@ -117,6 +117,7 @@ import 'transaction_views/all_transactions_view.dart';
 import 'transaction_views/tx_v2/all_transactions_v2_view.dart';
 import 'transaction_views/tx_v2/transaction_v2_list.dart';
 import '../../nember/ui/notices.dart';
+import '../../nember/ui/wallet_home.dart';
 
 /// [eventBus] should only be set during testing
 class WalletView extends ConsumerStatefulWidget {
@@ -805,7 +806,19 @@ class _WalletViewState extends ConsumerState<WalletView> {
                         Center(
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: WalletSummary(
+                            child: AppConfig.isNember
+                                ? NemberBalanceCard(
+                                    walletId: walletId,
+                                    initialSyncStatus:
+                                        ref
+                                            .watch(pWallets)
+                                            .getWallet(walletId)
+                                            .refreshMutex
+                                            .isLocked
+                                        ? WalletSyncStatus.syncing
+                                        : WalletSyncStatus.synced,
+                                  )
+                                : WalletSummary(
                               walletId: walletId,
                               aspectRatio: 1.75,
                               initialSyncStatus:
@@ -819,6 +832,13 @@ class _WalletViewState extends ConsumerState<WalletView> {
                             ),
                           ),
                         ),
+                        if (AppConfig.isNember) ...[
+                          const SizedBox(height: 14),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: NemberActionButtons(walletId: walletId),
+                          ),
+                        ],
                         if ((isSparkWallet ||
                                 ref
                                     .watch(pWalletInfo(walletId))
@@ -998,7 +1018,31 @@ class _WalletViewState extends ConsumerState<WalletView> {
               ),
               SafeArea(
                 child: WalletNavigationBar(
-                  items: [
+                  items: AppConfig.isNember
+                      ? [
+                          WalletNavigationBarItemData(
+                            label: "Activity",
+                            icon: NemberNavIcon(asset: Assets.svg.list),
+                            onTap: () => Navigator.of(context).pushNamed(
+                              AllTransactionsV2View.routeName,
+                              arguments: walletId,
+                            ),
+                          ),
+                          WalletNavigationBarItemData(
+                            label: "Settings",
+                            icon: NemberNavIcon(asset: Assets.svg.gear),
+                            onTap: () => Navigator.of(context).pushNamed(
+                              WalletSettingsView.routeName,
+                              arguments: Tuple4(
+                                walletId,
+                                coin,
+                                _currentSyncStatus,
+                                _currentNodeStatus,
+                              ),
+                            ),
+                          ),
+                        ]
+                      : [
                     WalletNavigationBarItemData(
                       label: "Receive",
                       icon: const ReceiveNavIcon(),
@@ -1109,7 +1153,7 @@ class _WalletViewState extends ConsumerState<WalletView> {
                           );
                         },
                       ),
-                  ],
+                        ],
                   moreItems: <WalletNavigationBarItemData>[
                     if (ref.watch(
                       pWallets.select(

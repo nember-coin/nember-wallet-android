@@ -9,14 +9,20 @@
  */
 
 import 'package:flutter/cupertino.dart';
+import '../../../app_config.dart';
+import '../../../nember/ui/wallet_home.dart';
 import '../../../utilities/text_styles.dart';
 import '../../../widgets/rounded_white_container.dart';
 
 class NoTransActionsFound extends StatelessWidget {
-  const NoTransActionsFound({super.key});
+  const NoTransActionsFound({super.key, this.walletId});
+
+  /// Nember: lets the empty state offer a Receive button.
+  final String? walletId;
 
   @override
   Widget build(BuildContext context) {
+    if (AppConfig.isNember) return NemberNoTransactions(walletId: walletId);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

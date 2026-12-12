@@ -168,7 +168,7 @@ class _TransactionsV2ListState extends ConsumerState<TransactionsV2List> {
           );
         }
         if (_transactions.isEmpty) {
-          return const NoTransActionsFound();
+          return NoTransActionsFound(walletId: widget.walletId);
         } else {
           _transactions.sort((a, b) {
             final compare = b.timestamp.compareTo(a.timestamp);
