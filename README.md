@@ -1,50 +1,84 @@
-[![codecov](https://codecov.io/gh/cypherstack/stack_wallet/branch/main/graph/badge.svg?token=PM1N56UTEW)](https://codecov.io/gh/cypherstack/stack_wallet)
+# Nember Wallet (Android)
 
-# Stack Wallet
-Stack Wallet is a fully open source cryptocurrency wallet. With an easy to use user interface and quick and speedy transactions, this wallet is ideal for anyone no matter how much they know about the cryptocurrency space. The app is actively maintained to provide new user friendly features.
+A light wallet for **Nember (NEMB)**, the GPU-mineable proof-of-work coin
+built for the graphics cards people almost threw away.
+*Old cards. Warm homes. Nothing wasted.*
 
-<a href="https://play.google.com/store/apps/details?id=com.cypherstack.stackwallet">
-<img width="250px" src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png"></img>
-</a>
+> **Experimental software.** Nember is new, and any coin it produces may be
+> worth nothing. Keep only small amounts here and write your 12 words on
+> paper. Nobody from Nember will ever ask for your 12 words.
 
-## Feature List
+> **Not released yet.** There is no official APK yet. We are not on Google
+> Play: any Nember app there is fake. Official releases will appear only on
+> this repository's Releases page, with SHA-256 sums and the signing
+> certificate fingerprint published on [nember.org](https://nember.org).
 
-Highlights include:
-- 23 Different cryptocurrencies:
-    - [Bitcoin](https://bitcoin.org/en/)
-    - Bitcoin Frost
-    - [Bitcoin Cash](https://bch.info/en/)
-    - [Banano](https://banano.cc/)
-    - [Cardano](https://cardano.org/)
-    - [Dash](https://www.dash.org/)
-    - [Dogecoin](https://dogecoin.com/)
-    - [Epic Cash](https://linktr.ee/epiccash)
-    - [MimbleWimbleCoin](https://mwc.mw)
-    - [Ethereum](https://ethereum.org/en/)
-    - [Ecash](https://e.cash/)
-    - [Fact0rn](https://www.fact0rn.io/)
-    - [Firo](https://firo.org/)
-    - [Litecoin](https://litecoin.org/)
-    - [Monero](https://www.getmonero.org/)
-    - [Nano](https://nano.org/)
-    - [Namecoin](https://www.namecoin.org/)
-    - [Particl](https://particl.io/)
-    - [Peercoin](https://www.peercoin.net/)
-    - [Salvium](https://salvium.io/)
-    - [Solana](https://solana.com/)
-    - [Stellar](https://stellar.org/)
-    - [Tezos](https://tezos.com/)
-    - [Wownero](https://wownero.org/)
-    - [Xelis](https://xelis.org/)
-- All private keys and seeds stay on device and are never shared.
-- Easy backup and restore feature to save all the information that's important to you.
-- Trading cryptocurrencies through our partners.
-- Custom address book
-- Favorite wallets with fast syncing
-- Custom Nodes.
-- Open source software.
-- No ads.
+This is a fork of [Stack Wallet](https://github.com/cypherstack/stack_wallet)
+by Cypher Stack, based on release `build_325`. It is **not affiliated with
+or endorsed by Cypher Stack**. The upstream code is on the `upstream`
+branch; Nember work is on `nember`. The original README is in
+[`docs/README.stack_wallet.md`](docs/README.stack_wallet.md).
+
+## What it does
+
+- One coin only: NEMB. BIP39 12 words (optional passphrase), BIP44 path
+  `m/44'/1036'/0'` (SLIP-0044 coin type 1036). The same words give the same
+  addresses in Nember Core.
+- Talks to the public Electrum servers `electrum.nember.org` and
+  `electrum2.nember.org` (port 50002, TLS). You can add your own server.
+- Coinbase outputs are spendable only after 100 confirmations, like on the
+  node. The fee is never below the server's relay fee.
+
+## The server is not trusted
+
+- Every block header is checked: chain links, EmberPow hash, difficulty
+  (DGW) and time rules, from a checkpoint.
+- Every transaction is proved with a merkle proof against a checked header,
+  and its amounts and addresses are read from the raw bytes, not from the
+  server's JSON.
+- The two public servers are compared; if they disagree, sending stops.
+- A server on another chain (wrong genesis) is refused.
+- TLS public key pinning for the official servers, with an offline spare key.
+- Server text is shown only as short plain text, never as links or markup.
+
+## Phone protections
+
+- Screenshots are blocked by default; there is no copy button for the
+  12 words; copied addresses are cleared from the clipboard after 60 s.
+- Taps are ignored when another app draws over the confirm button.
+- App data is excluded from Android cloud backup and device transfer.
+
+## Turned off
+
+Swap, buy, gift cards, price feeds, theme downloads, Tor and every other
+third-party call are off in the Nember build. The wallet shows no price.
 
 ## Building
 
-You can look at the [build instructions](docs/building.md) for more details.
+Builds use the upstream Docker image (see [`Dockerfile`](Dockerfile) and
+[`docs/building.md`](docs/building.md)). Inside it:
+
+```sh
+cd scripts
+./build_app.sh -v 0.0.1 -b 1 -p android -a nember -d -s
+./prebuild.sh
+cd ..
+flutter pub get
+flutter build apk --release
+```
+
+Tests: `flutter test test/wallets/nember_test.dart test/nember`.
+
+GitHub Actions are turned off for this repository; builds and tests run on
+the maintainer's computer.
+
+## Security
+
+Please report security problems privately through GitHub's
+*Report a vulnerability* (Security tab), not in public issues.
+
+## License
+
+GPL-3.0, see [`LICENSE`](LICENSE).
+Copyright (c) Cypher Stack and the Stack Wallet contributors.
+Copyright (c) 2026 Nember developers.
