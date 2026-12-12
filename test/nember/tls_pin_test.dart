@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stackwallet/nember/server_guard.dart';
 import 'package:stackwallet/nember/tls_pin.dart';
@@ -147,5 +148,17 @@ void main() {
         throwsA(isA<NemberServerRejectedException>()),
       );
     });
+  });
+
+  test("release has a backup pin that matches the offline spare key", () {
+    final spki = File(
+      "test/nember/fixtures/tls/electrum-backup-spki.der",
+    ).readAsBytesSync();
+    final pin = base64.encode(sha256.convert(spki).bytes);
+    expect(kNemberBackupPins, contains(pin));
+    for (final live in kNemberServerPins.values) {
+      expect(live, isNot(contains(pin)));
+    }
+    expect(nemberPinsFor("electrum2.nember.org"), contains(pin));
   });
 }

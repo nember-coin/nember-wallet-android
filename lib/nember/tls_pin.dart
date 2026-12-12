@@ -34,7 +34,11 @@ const Map<String, List<String>> kNemberServerPins = {
 /// Spare keys made and kept offline, accepted for every official server so
 /// that a lost or leaked server key can be replaced without breaking the
 /// apps already installed. A release must have at least one.
-const List<String> kNemberBackupPins = [];
+const List<String> kNemberBackupPins = [
+  // EC P-256 spare key made 2026-12-12, kept offline (encrypted) by the
+  // maintainer. Public key: test/nember/fixtures/tls/electrum-backup-spki.der
+  "8TEtJH0fGn1Bdd1L227qMKcnlASU958plflCXi3EkFA=",
+];
 
 /// The pins for [host], or null if the host is not an official server (a
 /// server the user added: only the normal certificate check applies).
