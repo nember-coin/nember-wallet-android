@@ -10,6 +10,7 @@
 
 import 'dart:io';
 
+import '../app_config.dart';
 import 'util.dart';
 
 class _LayoutSizing {
@@ -26,10 +27,12 @@ abstract class Constants {
 
   static void exchangeForExperiencedUsers(int count) {
     enableExchange =
-        Util.isDesktop || Platform.isAndroid || count > 5 || !Platform.isIOS;
+        !AppConfig.isNember &&
+        (Util.isDesktop || Platform.isAndroid || count > 5 || !Platform.isIOS);
   }
 
-  static bool enableExchange = Util.isDesktop || !Platform.isIOS;
+  static bool enableExchange =
+      !AppConfig.isNember && (Util.isDesktop || !Platform.isIOS);
   // just use enable exchange flag
   // static bool enableBuy = enableExchange;
   // // true; // true for development,

@@ -885,7 +885,7 @@ class _ConfirmTransactionViewState
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            "sats/vByte",
+                            AppConfig.isNember ? "favil/byte" : "sats/vByte",
                             style: STextStyles.smallMed12(context),
                           ),
                           const SizedBox(height: 4),
@@ -1465,7 +1465,7 @@ class _ConfirmTransactionViewState
               Padding(
                 padding: const EdgeInsets.only(left: 32),
                 child: Text(
-                  "sats/vByte",
+                  AppConfig.isNember ? "favil/byte" : "sats/vByte",
                   style: STextStyles.desktopTextExtraExtraSmall(context),
                 ),
               ),

@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../../app_config.dart';
 import '../../../../models/node_model.dart';
 import '../../../../notifications/show_flush_bar.dart';
 import '../../../../providers/global/active_wallet_provider.dart';
@@ -1471,8 +1472,9 @@ class _NodeFormState extends ConsumerState<NodeForm> {
               ),
             ],
           ),
-        if (widget.coin is! Ethereum) const SizedBox(height: 16),
-        if (widget.coin is! Ethereum)
+        if (widget.coin is! Ethereum && !AppConfig.isNember)
+          const SizedBox(height: 16),
+        if (widget.coin is! Ethereum && !AppConfig.isNember)
           Row(
             children: [
               RadioTextButton(
@@ -1489,8 +1491,9 @@ class _NodeFormState extends ConsumerState<NodeForm> {
               ),
             ],
           ),
-        if (widget.coin is! Ethereum) const SizedBox(height: 8),
-        if (widget.coin is! Ethereum)
+        if (widget.coin is! Ethereum && !AppConfig.isNember)
+          const SizedBox(height: 8),
+        if (widget.coin is! Ethereum && !AppConfig.isNember)
           Row(
             children: [
               RadioTextButton(
@@ -1507,8 +1510,9 @@ class _NodeFormState extends ConsumerState<NodeForm> {
               ),
             ],
           ),
-        if (widget.coin is! Ethereum) const SizedBox(height: 8),
-        if (widget.coin is! Ethereum)
+        if (widget.coin is! Ethereum && !AppConfig.isNember)
+          const SizedBox(height: 8),
+        if (widget.coin is! Ethereum && !AppConfig.isNember)
           Row(
             children: [
               RadioTextButton(

@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:tuple/tuple.dart';
 
+import '../nember/node_status.dart';
 import '../notifications/show_flush_bar.dart';
 import '../pages/settings_views/global_settings_view/manage_nodes_views/add_edit_node_view.dart';
 import '../pages/settings_views/global_settings_view/manage_nodes_views/node_details_view.dart';
@@ -117,6 +118,12 @@ class _NodeCardState extends ConsumerState<NodeCard> {
     } else {
       _status = "Disconnected";
     }
+    _status =
+        nemberNodeLabel(
+          ref.watch(nemberNodeStatusProvider).last,
+          isPrimary: node?.name == _node.name,
+        ) ??
+        _status;
 
     final isDesktop = Util.isDesktop;
 

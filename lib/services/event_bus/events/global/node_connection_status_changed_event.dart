@@ -8,6 +8,8 @@
  *
  */
 
+import '../../../../app_config.dart';
+import '../../../../nember/node_status.dart';
 import '../../../../utilities/logger.dart';
 import '../../../../wallets/crypto_currency/crypto_currency.dart';
 
@@ -19,6 +21,7 @@ class NodeConnectionStatusChangedEvent {
   CryptoCurrency coin;
 
   NodeConnectionStatusChangedEvent(this.newStatus, this.walletId, this.coin) {
+    if (AppConfig.isNember) NemberNodeStatus.instance.record(newStatus);
     Logging.instance.d(
       "NodeConnectionStatusChangedEvent fired in $walletId with arg newStatus = $newStatus",
     );

@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:tuple/tuple.dart';
 
+import '../nember/node_status.dart';
 import '../pages/settings_views/global_settings_view/manage_nodes_views/add_edit_node_view.dart';
 import '../pages/settings_views/global_settings_view/manage_nodes_views/node_details_view.dart';
 import '../providers/global/active_wallet_provider.dart';
@@ -98,6 +99,12 @@ class NodeOptionsSheet extends ConsumerWidget {
             nodeId
         ? "Disconnected"
         : "Connected";
+    final shownStatus =
+        nemberNodeLabel(
+          ref.watch(nemberNodeStatusProvider).last,
+          isPrimary: status == "Connected",
+        ) ??
+        status;
 
     return Container(
       decoration: BoxDecoration(
@@ -186,13 +193,13 @@ class NodeOptionsSheet extends ConsumerWidget {
                             style: STextStyles.titleBold12(context),
                           ),
                           const SizedBox(height: 2),
-                          Text(status, style: STextStyles.label(context)),
+                          Text(shownStatus, style: STextStyles.label(context)),
                         ],
                       ),
                       const Spacer(),
                       SvgPicture.asset(
                         Assets.svg.network,
-                        color: status == "Connected"
+                        color: shownStatus == "Connected"
                             ? Theme.of(
                                 context,
                               ).extension<StackColors>()!.accentColorGreen
