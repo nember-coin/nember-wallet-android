@@ -86,7 +86,7 @@ class _RestoreFromFileViewState extends ConsumerState<CreateBackupView> {
         whileFuture: () async {
           final DateTime now = DateTime.now();
           final String fileToSavePath =
-              "$pathToSave/stackbackup"
+              "$pathToSave/${AppConfig.prefix.toLowerCase()}backup"
               "_${now.year}"
               "_${now.month}"
               "_${now.day}"

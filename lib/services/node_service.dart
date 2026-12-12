@@ -31,6 +31,10 @@ class NodeService extends ChangeNotifier {
   /// Exposed [secureStorageInterface] in order to inject mock for tests
   NodeService({required this.secureStorageInterface});
 
+  /// Id prefix of the built-in extra failover servers. They are created from
+  /// code by [updateDefaults] and must never come from a backup file.
+  static const kExtraFailoverIdPrefix = "not_a_real_default_but_temp";
+
   Future<void> updateDefaults() async {
     // hack: extra failover servers for coins that have more than one.
     const extraFailovers = {
@@ -51,7 +55,7 @@ class NodeService extends ChangeNotifier {
       }
       final others = entry.value.hosts;
       const port = 50002;
-      const idPrefix = "not_a_real_default_but_temp";
+      const idPrefix = kExtraFailoverIdPrefix;
 
       for (final host in others) {
         final _id = "${idPrefix}_$host";

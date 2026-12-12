@@ -47,8 +47,13 @@ class Logging {
         "Logging.initialize() must be called on the main isolate.",
       );
     }
+    // The port name lives for the whole OS process, but the Dart isolate
+    // that owned it does not: on Android, leaving the app with Back and
+    // opening it again starts main() in the same process. Throwing here
+    // left the app stuck on the splash screen, so drop the stale mapping
+    // and start a fresh logger instead.
     if (IsolateNameServer.lookupPortByName(_kLoggerPortName) != null) {
-      throw Exception("Logging was already initialized");
+      IsolateNameServer.removePortNameMapping(_kLoggerPortName);
     }
 
     logsDirPath = logsPath;

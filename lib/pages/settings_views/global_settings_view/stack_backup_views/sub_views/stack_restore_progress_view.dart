@@ -556,6 +556,8 @@ class _StackRestoreProgressViewState
                         );
                 },
               ),
+              // Trades come from the swap feature, which this app may disable.
+              if (AppConfig.hasFeature(AppFeature.swap)) ...[
               const SizedBox(height: 12),
               Consumer(
                 builder: (_, ref, __) {
@@ -644,6 +646,7 @@ class _StackRestoreProgressViewState
                         );
                 },
               ),
+              ],
               const SizedBox(height: 16),
               Text("Wallets", style: STextStyles.itemSubtitle(context)),
               const SizedBox(height: 8),
