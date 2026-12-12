@@ -55,6 +55,7 @@ class NemberChainVerifier {
     int Function()? nowSeconds,
     this.cache,
     this.cacheRun = 100,
+    this.maxReorgDepth = 100,
   }) : assert(cacheRun > 0),
        checkpoint = checkpoint ?? kNemberCheckpoint,
        _now =
@@ -114,7 +115,7 @@ class NemberChainVerifier {
 
   /// How far back a reorganisation is followed before giving up. The node
   /// itself refuses reorganisations deeper than 60 blocks once it is in sync.
-  static const int maxReorgDepth = 100;
+  final int maxReorgDepth;
 
   int get verifiedHeight => checkpoint.height + _hashes.length;
 
@@ -158,30 +159,29 @@ class NemberChainVerifier {
       await _checkCheckpointBlock(request);
       await _loadWorkBeforeCheckpoint(request);
     }
-    // Drop blocks the server no longer has (reorganisation).
-    int dropped = 0;
-    while (_hashes.isNotEmpty) {
-      if (verifiedHeight > tipHeight) {
-        await _dropLast();
-        dropped++;
-      } else {
-        final h = await _serverHeaders(request, verifiedHeight, 1);
-        if (h.length == kNemberHeaderSize * 2 &&
-            _hashFromHex(h) == verifiedTipHash) {
-          break;
-        }
-        await _dropLast();
-        dropped++;
+    // Blocks the server no longer has (reorganisation). The fork point is
+    // found first without changing anything, so a server cannot roll the
+    // chain back a little on every refresh.
+    int keep = verifiedHeight < tipHeight ? verifiedHeight : tipHeight;
+    while (keep > checkpoint.height && verifiedHeight - keep <= maxReorgDepth) {
+      final h = await _serverHeaders(request, keep, 1);
+      if (h.length == kNemberHeaderSize * 2 &&
+          _hashFromHex(h) == hashAt(keep)) {
+        break;
       }
-      if (dropped > maxReorgDepth) {
-        if (_fromCache) {
-          // A chain kept from an earlier run that this server does not
-          // follow: start again from the checkpoint, as on a first start.
-          await _forgetChain(markReorg: true);
-          return _syncTo(request, tipHeight);
-        }
-        throw NemberProofException("reorganisation deeper than allowed");
+      keep--;
+    }
+    if (verifiedHeight - keep > maxReorgDepth) {
+      if (_fromCache) {
+        // A chain kept from an earlier run that this server does not
+        // follow: start again from the checkpoint, as on a first start.
+        await _forgetChain(markReorg: true);
+        return _syncTo(request, tipHeight);
       }
+      throw NemberProofException("reorganisation deeper than allowed");
+    }
+    while (verifiedHeight > keep) {
+      await _dropLast();
     }
     _fromCache = false;
     while (verifiedHeight < tipHeight) {

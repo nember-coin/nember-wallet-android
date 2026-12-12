@@ -53,6 +53,13 @@ void main() {
   test("same tip: agree", () async {
     final r = await _check(_other(tip: 11990), 11990);
     expect(r.state, NemberServerAgreement.agree);
+    expect(r.height, 11990);
+  });
+
+  test("agree gives the highest block both servers have", () async {
+    expect((await _check(_other(tip: 11992), 11990)).height, 11990);
+    expect((await _check(_other(tip: 11988), 11990)).height, 11988);
+    expect((await _check(_other(tip: 12000), 11990)).height, isNull);
   });
 
   test("other one or two blocks ahead or behind: agree", () async {

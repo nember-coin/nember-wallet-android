@@ -25,9 +25,12 @@ const List<String> kNemberPublicServers = [
 enum NemberServerAgreement { unknown, agree, disagree }
 
 class NemberCrossCheck {
-  const NemberCrossCheck(this.state, this.reason);
+  const NemberCrossCheck(this.state, this.reason, {this.height});
 
   final NemberServerAgreement state;
+
+  /// For "agree": the height at which both servers have the same block.
+  final int? height;
 
   /// Our own fixed text, never text from a server.
   final String reason;
@@ -93,5 +96,5 @@ Future<NemberCrossCheck> nemberCrossCheck({
       "the servers show different blocks at height $common",
     );
   }
-  return const NemberCrossCheck(NemberServerAgreement.agree, "");
+  return NemberCrossCheck(NemberServerAgreement.agree, "", height: common);
 }

@@ -84,11 +84,13 @@ int _clock = 1796911773 + 600;
 NemberChainVerifier _verifier({
   NemberProofCache? cache,
   int cpHeight = _cpHeight,
+  int maxReorgDepth = 100,
 }) {
   final coin = Nember(CryptoCurrencyNetwork.main);
   return NemberChainVerifier(
     cache: cache,
     cacheRun: 16,
+    maxReorgDepth: maxReorgDepth,
     genesisHash: coin.genesisHash,
     genesisHeaderHex: "",
     nowSeconds: () => _clock,
@@ -196,6 +198,35 @@ void main() {
     await v.syncTo(s.request, 11995);
     expect(v.verifiedHeight, 11995);
     expect(v.verifiedTipHash, _at(11995).hash);
+  });
+
+  test("a reorganisation deeper than allowed changes nothing", () async {
+    final s = _FakeServer(tip: 12000);
+    final v = _verifier(maxReorgDepth: 5);
+    await v.syncTo(s.request, 12000);
+    // A server that says the chain is 10 blocks shorter, refresh after
+    // refresh, must not roll the chain back a little each time.
+    s.tip = 11990;
+    for (int i = 0; i < 3; i++) {
+      await expectLater(
+        v.syncTo(s.request, 11990),
+        throwsA(isA<NemberProofException>()),
+      );
+      expect(v.verifiedHeight, 12000);
+      expect(v.verifiedTipHash, _at(12000).hash);
+    }
+    expect(v.takeReorgHeight(), isNull);
+    // Same with headers of another chain from 11990 up.
+    s.tip = 12000;
+    s.overrideHeaders = {
+      for (int h = 11990; h <= 12000; h++) h: _at(11800).header,
+    };
+    await expectLater(
+      v.syncTo(s.request, 12000),
+      throwsA(isA<NemberProofException>()),
+    );
+    expect(v.verifiedHeight, 12000);
+    expect(v.verifiedTipHash, _at(12000).hash);
   });
 
   test("refuses headers from the future", () async {
