@@ -2,10 +2,17 @@
 // Licensed under GPL-3.0, like the rest of this fork of Stack Wallet.
 //
 // Follows the server's chain from the built-in checkpoint to its tip and
-// proves the wallet's transactions against it. Kept in memory: on each app
-// start the headers above the checkpoint are fetched again (about 1440 a day
-// since the checkpoint, 120 bytes each), which is why the checkpoint moves
-// forward with every release.
+// proves the wallet's transactions against it.
+//
+// Server answers can be kept in a [NemberProofCache] between app starts:
+// headers in runs of [NemberChainVerifier.cacheRun], header proofs below the
+// checkpoint and merkle proofs of transactions. Everything read back from
+// the cache is checked again exactly like a fresh server answer, so the
+// cache saves time and data, never trust. Without a cache everything is kept
+// in memory only and fetched again on each app start.
+
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:mutex/mutex.dart';
 
@@ -14,19 +21,56 @@ import 'emberpow.dart';
 import 'header_proofs.dart';
 import 'server_guard.dart' show ElectrumRequest;
 
+/// Where server answers are kept between app starts. Values are plain
+/// strings of public chain data.
+abstract class NemberProofCache {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+  Future<void> delete(String key);
+  Future<void> clear();
+}
+
+/// A [NemberProofCache] in memory, for tests.
+class NemberMemoryProofCache implements NemberProofCache {
+  final Map<String, String> values = {};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async => values[key] = value;
+
+  @override
+  Future<void> delete(String key) async => values.remove(key);
+
+  @override
+  Future<void> clear() async => values.clear();
+}
+
 class NemberChainVerifier {
   NemberChainVerifier({
     required this.genesisHash,
     required this.genesisHeaderHex,
     ({int height, String blockHash, String headersRoot})? checkpoint,
     int Function()? nowSeconds,
-  }) : checkpoint = checkpoint ?? kNemberCheckpoint,
+    this.cache,
+    this.cacheRun = 100,
+  }) : assert(cacheRun > 0),
+       checkpoint = checkpoint ?? kNemberCheckpoint,
        _now =
            nowSeconds ?? (() => DateTime.now().millisecondsSinceEpoch ~/ 1000);
 
   final String genesisHash;
   final String genesisHeaderHex;
   final ({int height, String blockHash, String headersRoot}) checkpoint;
+
+  /// Optional store for server answers between app starts.
+  final NemberProofCache? cache;
+
+  /// Headers are cached in runs of this many. Only full runs are written,
+  /// so each run is written once; the last part run is fetched again on the
+  /// next app start.
+  final int cacheRun;
 
   /// Block hashes and merkle roots of verified headers above the
   /// checkpoint; index 0 is checkpoint.height + 1.
@@ -37,6 +81,16 @@ class NemberChainVerifier {
   /// blocks up to and including the checkpoint, then one per verified header
   /// above it. Needed for the difficulty and time rules.
   final List<NemberWork> _work = [];
+
+  /// Raw headers above the last full cached run (only with a cache).
+  final List<String> _rawTail = [];
+
+  /// Number of full runs of headers in the cache.
+  int _cachedRuns = 0;
+
+  /// True while the verified chain came from the cache and has not yet
+  /// been matched with a server.
+  bool _fromCache = false;
 
   final int Function() _now;
   final Mutex _lock = Mutex();
@@ -50,6 +104,10 @@ class NemberChainVerifier {
 
   /// Transactions already proved: txid -> height.
   final Map<String, int> _provedTxs = {};
+
+  /// Goes up whenever verified blocks are dropped, so a proof that was
+  /// being checked across a reorganisation is checked again.
+  int _generation = 0;
 
   /// Most headers asked for at once; ElectrumX allows up to 2016.
   static const int chunk = 2016;
@@ -76,6 +134,15 @@ class NemberChainVerifier {
   Future<void> syncTo(ElectrumRequest request, int tipHeight) =>
       _lock.protect(() => _syncTo(request, tipHeight));
 
+  /// Makes sure the verified chain reaches at least [height]. Unlike
+  /// [syncTo] it never moves the tip down, so a check that waited for the
+  /// lock cannot undo a newer sync.
+  Future<void> syncAtLeast(ElectrumRequest request, int height) =>
+      _lock.protect(() async {
+        if (_work.isNotEmpty && verifiedHeight >= height) return;
+        await _syncTo(request, height);
+      });
+
   /// Lowest height a reorganisation removed since the last call, or null.
   int? takeReorgHeight() {
     final h = _reorgFrom;
@@ -87,16 +154,15 @@ class NemberChainVerifier {
     if (tipHeight < checkpoint.height) {
       throw NemberProofException("server is behind the checkpoint");
     }
-    if (_work.isEmpty) {
+    if (_work.isEmpty && !await _loadFromCache()) {
       await _checkCheckpointBlock(request);
       await _loadWorkBeforeCheckpoint(request);
     }
     // Drop blocks the server no longer has (reorganisation).
     int dropped = 0;
-    final heightBefore = verifiedHeight;
     while (_hashes.isNotEmpty) {
       if (verifiedHeight > tipHeight) {
-        _dropLast();
+        await _dropLast();
         dropped++;
       } else {
         final h = await _serverHeaders(request, verifiedHeight, 1);
@@ -104,20 +170,20 @@ class NemberChainVerifier {
             _hashFromHex(h) == verifiedTipHash) {
           break;
         }
-        _dropLast();
+        await _dropLast();
         dropped++;
       }
       if (dropped > maxReorgDepth) {
+        if (_fromCache) {
+          // A chain kept from an earlier run that this server does not
+          // follow: start again from the checkpoint, as on a first start.
+          await _forgetChain(markReorg: true);
+          return _syncTo(request, tipHeight);
+        }
         throw NemberProofException("reorganisation deeper than allowed");
       }
     }
-    if (dropped > 0) {
-      // Forget proofs of transactions in blocks that were dropped.
-      final keep = heightBefore - dropped;
-      _provedTxs.removeWhere((_, height) => height > keep);
-      final from = keep + 1;
-      _reorgFrom = _reorgFrom == null || from < _reorgFrom! ? from : _reorgFrom;
-    }
+    _fromCache = false;
     while (verifiedHeight < tipHeight) {
       final start = verifiedHeight + 1;
       final count = (tipHeight - verifiedHeight).clamp(1, chunk);
@@ -126,27 +192,59 @@ class NemberChainVerifier {
       if (got < 1 || got > count) {
         throw NemberProofException("server did not send its headers");
       }
-      final headers = verifyHeaderRun(
-        startHeight: start,
-        prevHash: verifiedTipHash,
-        hex: hex,
-        count: got,
+      _appendRun(start, hex, got);
+      await _saveFullRuns();
+    }
+  }
+
+  /// Checks [count] headers from [start] that follow the verified tip and
+  /// adds them. Nothing is added unless all of them pass.
+  void _appendRun(int start, String hex, int count) {
+    final headers = verifyHeaderRun(
+      startHeight: start,
+      prevHash: verifiedTipHash,
+      hex: hex,
+      count: count,
+    );
+    // The rules look back at most kNemberDgwPastBlocks blocks.
+    final work = _work.length > kNemberDgwPastBlocks
+        ? _work.sublist(_work.length - kNemberDgwPastBlocks)
+        : [..._work];
+    for (final h in headers) {
+      _checkWork(h, work);
+      work.add((time: h.time, bits: h.bits));
+    }
+    const size = kNemberHeaderSize * 2;
+    for (int i = 0; i < headers.length; i++) {
+      final h = headers[i];
+      _hashes.add(h.hash);
+      _merkleRoots.add(h.merkleRoot);
+      _work.add((time: h.time, bits: h.bits));
+      if (cache != null) _rawTail.add(hex.substring(i * size, (i + 1) * size));
+    }
+  }
+
+  /// Writes every full run of new headers to the cache.
+  Future<void> _saveFullRuns() async {
+    final c = cache;
+    if (c == null) return;
+    while (_rawTail.length >= cacheRun) {
+      await c.write(
+        "h:$_cachedRuns",
+        base64.encode(hexToBytes(_rawTail.sublist(0, cacheRun).join())),
       );
-      for (final h in headers) {
-        _checkWork(h);
-        _hashes.add(h.hash);
-        _merkleRoots.add(h.merkleRoot);
-        _work.add((time: h.time, bits: h.bits));
-      }
+      _rawTail.removeRange(0, cacheRun);
+      _cachedRuns++;
     }
   }
 
   /// The header's difficulty must be exactly what the node's rule gives,
-  /// and its time must follow the node's time rules.
-  void _checkWork(NemberHeader h) {
-    final history = _work.length > kNemberDgwPastBlocks
-        ? _work.sublist(_work.length - kNemberDgwPastBlocks)
-        : _work;
+  /// and its time must follow the node's time rules. [work] holds the
+  /// blocks before it.
+  void _checkWork(NemberHeader h, List<NemberWork> work) {
+    final history = work.length > kNemberDgwPastBlocks
+        ? work.sublist(work.length - kNemberDgwPastBlocks)
+        : work;
     final expected = nemberNextBits(
       history: history,
       prevHeight: h.height! - 1,
@@ -167,9 +265,15 @@ class NemberChainVerifier {
   /// Times and difficulties of the blocks just below and at the checkpoint.
   /// They must link up to the checkpoint block, which fixes them all.
   Future<void> _loadWorkBeforeCheckpoint(ElectrumRequest request) async {
+    final start = checkpoint.height - kNemberDgwPastBlocks + 1;
+    final hex = await _serverHeaders(request, start, kNemberDgwPastBlocks);
+    _setWorkBeforeCheckpoint(hex);
+    await cache?.write("pre", hex);
+  }
+
+  void _setWorkBeforeCheckpoint(String hex) {
     const n = kNemberDgwPastBlocks;
     final start = checkpoint.height - n + 1;
-    final hex = await _serverHeaders(request, start, n);
     if (hex.length != n * kNemberHeaderSize * 2) {
       throw NemberProofException("server did not send its headers");
     }
@@ -191,10 +295,113 @@ class NemberChainVerifier {
       ..addAll(headers.map((h) => (time: h.time, bits: h.bits)));
   }
 
-  void _dropLast() {
+  String get _cacheId => "${checkpoint.height}:${checkpoint.blockHash}";
+
+  /// Rebuilds the verified chain from cached headers, checking each one
+  /// again. Returns false (and empties the cache if it is unusable or made
+  /// for another checkpoint) when the server has to be asked instead.
+  Future<bool> _loadFromCache() async {
+    final c = cache;
+    if (c == null) return false;
+    if (await c.read("cp") != _cacheId) {
+      await c.clear();
+      await c.write("cp", _cacheId);
+      return false;
+    }
+    final pre = await c.read("pre");
+    if (pre == null) return false;
+    try {
+      _setWorkBeforeCheckpoint(pre);
+      for (int i = 0; ; i++) {
+        final hex = _runHex(await c.read("h:$i"));
+        if (hex == null) break;
+        _appendRun(verifiedHeight + 1, hex, cacheRun);
+        _rawTail.clear();
+        _cachedRuns = i + 1;
+      }
+    } catch (_) {
+      // Anything wrong with the cache: start from the checkpoint.
+      await _forgetChain();
+      return false;
+    }
+    _fromCache = _hashes.isNotEmpty;
+    return true;
+  }
+
+  /// Hex of a cached run of headers, or null if there is none or it is
+  /// not a whole run.
+  String? _runHex(String? saved) {
+    if (saved == null) return null;
+    final Uint8List bytes;
+    try {
+      bytes = base64.decode(saved);
+    } on FormatException {
+      return null;
+    }
+    if (bytes.length != cacheRun * kNemberHeaderSize) return null;
+    return bytesToHex(bytes);
+  }
+
+  /// Forgets the verified chain and the cached headers (not the cached
+  /// proofs, which are checked again whenever they are used). With
+  /// [markReorg] every block above the checkpoint counts as dropped.
+  Future<void> _forgetChain({bool markReorg = false}) async {
+    if (markReorg && _hashes.isNotEmpty) {
+      _generation++;
+      _provedTxs.removeWhere((_, h) => h > checkpoint.height);
+      _markDropped(checkpoint.height + 1);
+    }
+    final c = cache;
+    if (c != null) {
+      await c.delete("pre");
+      for (int i = 0; i < _cachedRuns; i++) {
+        await c.delete("h:$i");
+      }
+      // Runs after a broken one may still be there.
+      for (int i = _cachedRuns; await c.read("h:$i") != null; i++) {
+        await c.delete("h:$i");
+      }
+    }
+    _hashes.clear();
+    _merkleRoots.clear();
+    _work.clear();
+    _rawTail.clear();
+    _cachedRuns = 0;
+    _fromCache = false;
+  }
+
+  Future<void> _dropLast() async {
+    final c = cache;
+    if (c != null && _rawTail.isEmpty && _cachedRuns > 0) {
+      // The last block is in the newest cached run: take that run back.
+      _cachedRuns--;
+      final hex = _runHex(await c.read("h:$_cachedRuns"));
+      await c.delete("h:$_cachedRuns");
+      const size = kNemberHeaderSize * 2;
+      if (hex == null) {
+        // Start again from the checkpoint on the next sync.
+        _cachedRuns++;
+        await _forgetChain(markReorg: true);
+        throw NemberProofException("cached headers are missing");
+      }
+      for (int i = 0; i < cacheRun; i++) {
+        _rawTail.add(hex.substring(i * size, (i + 1) * size));
+      }
+    }
+    // Forget proofs of transactions in the dropped block.
+    final height = verifiedHeight;
+    _generation++;
+    _provedTxs.removeWhere((_, h) => h >= height);
+    _markDropped(height);
     _hashes.removeLast();
     _merkleRoots.removeLast();
     _work.removeLast();
+    if (_rawTail.isNotEmpty) _rawTail.removeLast();
+  }
+
+  void _markDropped(int height) {
+    final r = _reorgFrom;
+    _reorgFrom = r == null || height < r ? height : r;
   }
 
   /// The checkpoint block itself must be under the checkpoint root.
@@ -209,10 +416,34 @@ class NemberChainVerifier {
     ElectrumRequest request,
     int height,
   ) async {
+    final key = "o:$height";
+    final saved = await cache?.read(key);
+    if (saved != null) {
+      try {
+        return _checkUnderCheckpoint(height, jsonDecode(saved));
+      } on NemberProofException {
+        // Ask the server instead.
+      } on FormatException {
+        // Ask the server instead.
+      }
+    }
     final r = await request("blockchain.block.header", [
       height,
       checkpoint.height,
     ]);
+    final proof = _checkUnderCheckpoint(height, r);
+    await cache?.write(
+      key,
+      jsonEncode({
+        "header": (r as Map)["header"],
+        "branch": r["branch"],
+        "root": r["root"],
+      }),
+    );
+    return proof;
+  }
+
+  NemberHeaderProof _checkUnderCheckpoint(int height, dynamic r) {
     if (r is! Map ||
         r["header"] is! String ||
         r["root"] is! String ||
@@ -280,10 +511,53 @@ class NemberChainVerifier {
     int height,
   ) async {
     if (_provedTxs[txid] == height) return;
+    final generation = _generation;
+    final merkleRoot = await merkleRootAt(request, height);
+    final key = "t:$txid";
+    final saved = await cache?.read(key);
+    if (saved != null) {
+      try {
+        final s = jsonDecode(saved);
+        if (s is Map && s["block_height"] == height) {
+          _checkMerkleReply(txid, height, s, merkleRoot);
+          if (generation != _generation) {
+            return proveTransaction(request, txid, height);
+          }
+          _provedTxs[txid] = height;
+          return;
+        }
+      } on NemberProofException {
+        // Ask the server instead.
+      } on FormatException {
+        // Ask the server instead.
+      }
+    }
     final r = await request("blockchain.transaction.get_merkle", [
       txid,
       height,
     ]);
+    if (generation != _generation) {
+      // Blocks were dropped while waiting: check against the chain now.
+      return proveTransaction(request, txid, height);
+    }
+    _checkMerkleReply(txid, height, r, merkleRoot);
+    _provedTxs[txid] = height;
+    await cache?.write(
+      key,
+      jsonEncode({
+        "block_height": height,
+        "merkle": (r as Map)["merkle"],
+        "pos": r["pos"],
+      }),
+    );
+  }
+
+  void _checkMerkleReply(
+    String txid,
+    int height,
+    dynamic r,
+    String merkleRoot,
+  ) {
     if (r is! Map ||
         r["merkle"] is! List ||
         r["pos"] is! int ||
@@ -294,9 +568,8 @@ class NemberChainVerifier {
       txid: txid,
       branch: (r["merkle"] as List).map((e) => e.toString()).toList(),
       pos: r["pos"] as int,
-      merkleRoot: await merkleRootAt(request, height),
+      merkleRoot: merkleRoot,
     );
-    _provedTxs[txid] = height;
   }
 }
 

@@ -53,7 +53,7 @@ class _FakeServer {
     switch (method) {
       case "blockchain.block.header":
         final h = p[0] as int;
-        expect(p[1], _cpHeight);
+        expect(p[1], anyOf(_cpHeight, 11970));
         return {
           "header": header(h),
           "branch": _branch,
@@ -81,20 +81,21 @@ class _FakeServer {
 // Phone clock a little after block 12000.
 int _clock = 1796911773 + 600;
 
-NemberChainVerifier _verifier() {
+NemberChainVerifier _verifier({
+  NemberProofCache? cache,
+  int cpHeight = _cpHeight,
+}) {
   final coin = Nember(CryptoCurrencyNetwork.main);
   return NemberChainVerifier(
+    cache: cache,
+    cacheRun: 16,
     genesisHash: coin.genesisHash,
     genesisHeaderHex: "",
     nowSeconds: () => _clock,
     checkpoint: (
-      height: _cpHeight,
-      blockHash: _at(_cpHeight).hash,
-      headersRoot: merkleRootFromBranch(
-        _at(_cpHeight).hash,
-        _branch,
-        _cpHeight,
-      ),
+      height: cpHeight,
+      blockHash: _at(cpHeight).hash,
+      headersRoot: merkleRootFromBranch(_at(cpHeight).hash, _branch, cpHeight),
     ),
   );
 }
@@ -234,5 +235,145 @@ void main() {
     final v = _verifier();
     await Future.wait([v.syncTo(s.request, 12000), v.syncTo(s.request, 12000)]);
     expect(v.verifiedTipHash, _at(12000).hash);
+  });
+
+  group("cache between app starts", () {
+    int headersAsked(_FakeServer s) =>
+        s.calls.where((c) => c == "blockchain.block.headers").length;
+
+    test("a second start reads headers and proofs from the cache", () async {
+      final cache = NemberMemoryProofCache();
+      final s1 = _FakeServer(tip: 12000);
+      final v1 = _verifier(cache: cache);
+      await v1.syncTo(s1.request, 12000);
+      final root = await v1.merkleRootAt(s1.request, 11995);
+      await v1.proveTransaction(s1.request, root, 11995);
+      // 40 headers above the checkpoint: two full runs of 16 are kept.
+      expect(cache.values.containsKey("h:0"), isTrue);
+      expect(cache.values.containsKey("h:1"), isTrue);
+      expect(cache.values.containsKey("h:2"), isFalse);
+
+      final s2 = _FakeServer(tip: 12000);
+      final v2 = _verifier(cache: cache);
+      await v2.syncTo(s2.request, 12000);
+      expect(v2.verifiedTipHash, _at(12000).hash);
+      // No checkpoint proof and no 180 old headers: one header to match
+      // the cached tip with the server and one run for the last 8.
+      expect(s2.calls, isNot(contains("blockchain.block.header")));
+      expect(headersAsked(s2), 2);
+      await v2.proveTransaction(s2.request, root, 11995);
+      expect(s2.calls, isNot(contains("blockchain.transaction.get_merkle")));
+    });
+
+    test("broken cached headers are not used", () async {
+      final cache = NemberMemoryProofCache();
+      await _verifier(cache: cache)
+          .syncTo(_FakeServer(tip: 12000).request, 12000);
+      // Break the proof of work of a header in the second run.
+      final run = cache.values["h:1"]!;
+      cache.values["h:1"] = run.replaceRange(160, 162, "ff");
+
+      final s = _FakeServer(tip: 12000);
+      final v = _verifier(cache: cache);
+      await v.syncTo(s.request, 12000);
+      expect(v.verifiedTipHash, _at(12000).hash);
+      // It started again from the checkpoint and saved good runs again.
+      expect(cache.values["h:1"], run);
+    });
+
+    test("headers cached for another checkpoint are dropped", () async {
+      final cache = NemberMemoryProofCache();
+      await _verifier(cache: cache)
+          .syncTo(_FakeServer(tip: 12000).request, 12000);
+      final s = _FakeServer(tip: 12000);
+      final v = _verifier(cache: cache, cpHeight: 11970);
+      await v.syncTo(s.request, 12000);
+      expect(v.verifiedTipHash, _at(12000).hash);
+      expect(s.calls, contains("blockchain.block.header"));
+      expect(cache.values["cp"], "11970:${_at(11970).hash}");
+    });
+
+    test("a wrong cached merkle proof is asked again", () async {
+      final cache = NemberMemoryProofCache();
+      final s1 = _FakeServer(tip: 12000);
+      final v1 = _verifier(cache: cache);
+      await v1.syncTo(s1.request, 12000);
+      final root = await v1.merkleRootAt(s1.request, 11995);
+      await v1.proveTransaction(s1.request, root, 11995);
+      cache.values["t:$root"] =
+          '{"block_height":11995,"merkle":["${"22" * 32}"],"pos":1}';
+
+      final s2 = _FakeServer(tip: 12000);
+      final v2 = _verifier(cache: cache);
+      await v2.syncTo(s2.request, 12000);
+      await v2.proveTransaction(s2.request, root, 11995);
+      expect(s2.calls, contains("blockchain.transaction.get_merkle"));
+      // And the cache cannot make a made-up transaction pass.
+      cache.values["t:${"11" * 32}"] =
+          '{"block_height":11995,"merkle":[],"pos":0}';
+      await expectLater(
+        v2.proveTransaction(s2.request, "11" * 32, 11995),
+        throwsA(isA<NemberProofException>()),
+      );
+    });
+
+    test("a reorganisation into a cached run takes it back", () async {
+      final cache = NemberMemoryProofCache();
+      final s = _FakeServer(tip: 12000);
+      final v = _verifier(cache: cache);
+      await v.syncTo(s.request, 12000);
+      // Runs cover 11961..11976 and 11977..11992; drop down to 11990.
+      s.tip = 11990;
+      await v.syncTo(s.request, 11990);
+      expect(v.verifiedTipHash, _at(11990).hash);
+      expect(cache.values.containsKey("h:1"), isFalse);
+      s.tip = 12000;
+      await v.syncTo(s.request, 12000);
+      expect(cache.values.containsKey("h:1"), isTrue);
+
+      final v2 = _verifier(cache: cache);
+      await v2.syncTo(_FakeServer(tip: 12000).request, 12000);
+      expect(v2.verifiedTipHash, _at(12000).hash);
+    });
+
+    test("old block proofs below the checkpoint are cached", () async {
+      final cache = NemberMemoryProofCache();
+      final s1 = _FakeServer(tip: 12000);
+      await _verifier(cache: cache).merkleRootAt(s1.request, _cpHeight);
+      final s2 = _FakeServer(tip: 12000);
+      final r = await _verifier(cache: cache)
+          .merkleRootAt(s2.request, _cpHeight);
+      expect(r.length, 64);
+      expect(s2.calls, isEmpty);
+    });
+  });
+
+  test("a check that waits for the lock never moves the tip down", () async {
+    final s = _FakeServer(tip: 12000);
+    final v = _verifier();
+    await v.syncTo(s.request, 12000);
+    await v.syncAtLeast(s.request, 11990);
+    expect(v.verifiedHeight, 12000);
+    expect(v.takeReorgHeight(), isNull);
+  });
+
+  test("a proof checked across a reorganisation is checked again", () async {
+    final s = _FakeServer(tip: 12000);
+    final v = _verifier();
+    await v.syncTo(s.request, 12000);
+    final root = await v.merkleRootAt(s.request, 11999);
+    // The server drops block 11999 while the proof is on its way.
+    Future<dynamic> slow(String method, [dynamic params]) async {
+      if (method == "blockchain.transaction.get_merkle") {
+        s.tip = 11995;
+        await v.syncTo(s.request, 11995);
+      }
+      return s.request(method, params);
+    }
+
+    await expectLater(
+      v.proveTransaction(slow, root, 11999),
+      throwsA(isA<NemberProofException>()),
+    );
   });
 }

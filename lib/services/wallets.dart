@@ -32,6 +32,7 @@ import '../wallets/wallet/impl/epiccash_wallet.dart';
 import '../wallets/wallet/impl/mimblewimblecoin_wallet.dart';
 import '../wallets/wallet/intermediate/cryptonote_wallet.dart';
 import '../wallets/wallet/intermediate/lib_salvium_wallet.dart';
+import '../nember/hive_proof_cache.dart';
 import '../wallets/wallet/wallet.dart';
 import 'event_bus/events/wallet_added_event.dart';
 import 'event_bus/global_event_bus.dart';
@@ -174,6 +175,9 @@ class Wallets {
 
     // delete wallet data in main db
     await MainDB.instance.deleteWalletBlockchainData(walletId);
+    // Nember: the wallet's cached chain proofs (they list its txids).
+    // Deleted again on the next start in case a refresh wrote to it.
+    if (info.coin is Nember) await nemberDeleteProofBox(walletId);
     await MainDB.instance.deleteAddressLabels(walletId);
     await MainDB.instance.deleteTransactionNotes(walletId);
 
@@ -232,6 +236,7 @@ class Wallets {
     for (final walletId in DB.instance.values<String>(
       boxName: DB.boxNameWalletsToDeleteOnStart,
     )) {
+      await nemberDeleteProofBox(walletId); // Nember
       await mainDB.isar.writeTxn(
         () async => await mainDB.isar.walletInfo
             .where()
@@ -340,6 +345,7 @@ class Wallets {
     for (final walletId in DB.instance.values<String>(
       boxName: DB.boxNameWalletsToDeleteOnStart,
     )) {
+      await nemberDeleteProofBox(walletId); // Nember
       await mainDB.isar.writeTxn(
         () async => await mainDB.isar.walletInfo
             .where()
@@ -462,6 +468,7 @@ class Wallets {
     for (final walletId in DB.instance.values<String>(
       boxName: DB.boxNameWalletsToDeleteOnStart,
     )) {
+      await nemberDeleteProofBox(walletId); // Nember
       await mainDB.isar.writeTxn(
         () async => await mainDB.isar.walletInfo
             .where()

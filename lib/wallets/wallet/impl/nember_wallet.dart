@@ -6,6 +6,8 @@ import 'package:isar_community/isar.dart';
 
 import '../../../nember/chain_verifier.dart';
 import '../../../nember/header_proofs.dart';
+import '../../../nember/hive_proof_cache.dart';
+import '../../../nember/pool.dart';
 import '../../../nember/server_cross_check.dart';
 import '../../../nember/tls_pin.dart';
 import '../../../nember/tx_check.dart';
@@ -44,6 +46,11 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
   late final NemberChainVerifier _chainVerifier = NemberChainVerifier(
     genesisHash: cryptoCurrency.genesisHash,
     genesisHeaderHex: "",
+    // Headers and proofs are kept between app starts and checked again
+    // when read back (see chain_verifier.dart).
+    cache: _nemberProofsOn
+        ? NemberHiveProofCache(nemberProofBoxName(walletId))
+        : null,
   );
 
   bool get _nemberProofsOn =>
@@ -78,7 +85,7 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
     tx.remove("time");
     if (height != null && height > 0) {
       if (height > _chainVerifier.verifiedHeight) {
-        await _chainVerifier.syncTo(_nemberRequest, height);
+        await _chainVerifier.syncAtLeast(_nemberRequest, height);
       }
       await _chainVerifier.proveTransaction(_nemberRequest, txid, height);
       final block = await _chainVerifier.blockAt(_nemberRequest, height);
@@ -307,9 +314,8 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
       allAddressesSet,
     );
 
-    // Only parse new txs (not in db yet).
-    final List<Map<String, dynamic>> allTransactions = [];
-    for (final txHash in allTxHashes) {
+    // Only parse new txs (not in db yet). Nember: several at once.
+    final fetched = await nemberInParallel(allTxHashes, (txHash) async {
       // Check for duplicates by searching for tx by tx_hash in db.
       final storedTx = await mainDB.isar.transactionV2s
           .where()
@@ -331,17 +337,43 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
           txHash["tx_hash"] as String,
           txHash["height"] as int?,
         );
+        return tx;
+      }
+      return null;
+    });
 
-        // Only tx to list once.
-        if (allTransactions.indexWhere(
-              (e) => e["txid"] == tx["txid"] as String,
-            ) ==
-            -1) {
-          tx["height"] = txHash["height"];
-          allTransactions.add(tx);
-        }
+    final List<Map<String, dynamic>> allTransactions = [];
+    for (int i = 0; i < allTxHashes.length; i++) {
+      final tx = fetched[i];
+      if (tx == null) continue;
+      // Only tx to list once.
+      if (allTransactions.indexWhere(
+            (e) => e["txid"] == tx["txid"] as String,
+          ) ==
+          -1) {
+        tx["height"] = allTxHashes[i]["height"];
+        allTransactions.add(tx);
       }
     }
+
+    // Nember: fetch the transactions whose outputs are spent, several at
+    // once. The value and address spent come from their raw bytes.
+    final spentTxids = <String>{
+      for (final tx in allTransactions)
+        for (final vin in tx["vin"] as List)
+          if ((vin as Map)["coinbase"] == null) vin["txid"] as String,
+    }.toList();
+    final spentTxList = await nemberInParallel(spentTxids, (txid) async {
+      final inputTx = await electrumXCachedClient.getTransaction(
+        txHash: txid,
+        cryptoCurrency: cryptoCurrency,
+      );
+      _nemberClean(inputTx, txid);
+      return inputTx;
+    });
+    final spentTxs = {
+      for (int i = 0; i < spentTxids.length; i++) spentTxids[i]: spentTxList[i],
+    };
 
     // Parse all new txs.
     final List<TransactionV2> txns = [];
@@ -370,12 +402,8 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
           final txid = map["txid"] as String;
           final vout = map["vout"] as int;
 
-          final inputTx = await electrumXCachedClient.getTransaction(
-            txHash: txid,
-            cryptoCurrency: cryptoCurrency,
-          );
-          // The value and address spent come from here: use the raw bytes.
-          _nemberClean(inputTx, txid);
+          // Fetched and checked above.
+          final inputTx = spentTxs[txid]!;
 
           final prevOutJson = Map<String, dynamic>.from(
             (inputTx["vout"] as List).firstWhere((e) => e["n"] == vout) as Map,
