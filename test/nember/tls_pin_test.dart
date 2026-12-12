@@ -31,8 +31,10 @@ void main() {
   test("broken certificate bytes are an error, not a match", () {
     final der = File("$_fx/electrum.nember.org.der").readAsBytesSync();
     expect(() => nemberSpkiPin(der.sublist(0, 200)), throwsFormatException);
-    expect(() => nemberSpkiPin(Uint8List.fromList([1, 2, 3])),
-        throwsFormatException);
+    expect(
+      () => nemberSpkiPin(Uint8List.fromList([1, 2, 3])),
+      throwsFormatException,
+    );
   });
 
   test("only official servers are pinned", () {
@@ -40,10 +42,10 @@ void main() {
     expect(nemberPinsFor("Electrum2.Nember.org."), isNotNull);
     expect(nemberPinsFor("my-own-server.example"), isNull);
     expect(nemberPinsFor("nember.org"), isNull);
-    expect(
-      nemberPinsFor("electrum.nember.org", backup: ["spare"]),
-      [...kNemberServerPins["electrum.nember.org"]!, "spare"],
-    );
+    expect(nemberPinsFor("electrum.nember.org", backup: ["spare"]), [
+      ...kNemberServerPins["electrum.nember.org"]!,
+      "spare",
+    ]);
   });
 
   group("connections", () {
@@ -55,18 +57,64 @@ void main() {
     setUpAll(() async {
       dir = await Directory.systemTemp.createTemp("nember-tls-");
       final d = dir.path;
-      await _run(d, ["req", "-x509", "-newkey", "ec", "-pkeyopt",
-          "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", "ca.key",
-          "-out", "ca.pem", "-days", "2", "-subj", "/CN=test ca"]);
-      await _run(d, ["req", "-newkey", "ec", "-pkeyopt",
-          "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", "srv.key",
-          "-out", "srv.csr", "-subj", "/CN=localhost"]);
+      await _run(d, [
+        "req",
+        "-x509",
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:prime256v1",
+        "-nodes",
+        "-keyout",
+        "ca.key",
+        "-out",
+        "ca.pem",
+        "-days",
+        "2",
+        "-subj",
+        "/CN=test ca",
+      ]);
+      await _run(d, [
+        "req",
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:prime256v1",
+        "-nodes",
+        "-keyout",
+        "srv.key",
+        "-out",
+        "srv.csr",
+        "-subj",
+        "/CN=localhost",
+      ]);
       File("$d/ext").writeAsStringSync("subjectAltName=DNS:localhost\n");
-      await _run(d, ["x509", "-req", "-in", "srv.csr", "-CA", "ca.pem",
-          "-CAkey", "ca.key", "-CAcreateserial", "-out", "srv.pem", "-days",
-          "2", "-extfile", "ext"]);
-      await _run(d, ["x509", "-in", "srv.pem", "-outform", "der", "-out",
-          "srv.der"]);
+      await _run(d, [
+        "x509",
+        "-req",
+        "-in",
+        "srv.csr",
+        "-CA",
+        "ca.pem",
+        "-CAkey",
+        "ca.key",
+        "-CAcreateserial",
+        "-out",
+        "srv.pem",
+        "-days",
+        "2",
+        "-extfile",
+        "ext",
+      ]);
+      await _run(d, [
+        "x509",
+        "-in",
+        "srv.pem",
+        "-outform",
+        "der",
+        "-out",
+        "srv.der",
+      ]);
       goodPin = nemberSpkiPin(File("$d/srv.der").readAsBytesSync());
 
       final ctx = SecurityContext()
@@ -114,7 +162,9 @@ void main() {
         "localhost",
         port: server.port,
         useSSL: true,
-        pins: {"localhost": ["AAAA"]},
+        pins: {
+          "localhost": ["AAAA"],
+        },
         backup: [goodPin],
         context: trust,
       );
@@ -124,23 +174,32 @@ void main() {
     test("wrong key: refused as server identity changed", () async {
       await expectLater(
         roundTrip(["xXOchC/Qzk5gjlB43LJncVERALJ1w7BV9KfG/3JehTk="]),
-        throwsA(isA<NemberServerIdentityException>().having(
-            (e) => e.reason, "reason", "server identity changed")),
+        throwsA(
+          isA<NemberServerIdentityException>().having(
+            (e) => e.reason,
+            "reason",
+            "server identity changed",
+          ),
+        ),
       );
     });
 
     test("pin failure lets the failover try the next server", () {
-      expect(NemberServerIdentityException(),
-          isA<NemberServerRejectedException>());
-    });
-
-    test("certificate from an untrusted CA is refused even with the pin",
-        () async {
-      await expectLater(
-        roundTrip([goodPin], ctx: SecurityContext(withTrustedRoots: false)),
-        throwsA(isA<HandshakeException>()),
+      expect(
+        NemberServerIdentityException(),
+        isA<NemberServerRejectedException>(),
       );
     });
+
+    test(
+      "certificate from an untrusted CA is refused even with the pin",
+      () async {
+        await expectLater(
+          roundTrip([goodPin], ctx: SecurityContext(withTrustedRoots: false)),
+          throwsA(isA<HandshakeException>()),
+        );
+      },
+    );
 
     test("official server without TLS is refused", () async {
       await expectLater(
@@ -151,9 +210,8 @@ void main() {
   });
 
   test("release has a backup pin that matches the offline spare key", () {
-    final spki = File(
-      "test/nember/fixtures/tls/electrum-backup-spki.der",
-    ).readAsBytesSync();
+    final spki = File("test/nember/fixtures/tls/electrum-backup-spki.der")
+        .readAsBytesSync();
     final pin = base64.encode(sha256.convert(spki).bytes);
     expect(kNemberBackupPins, contains(pin));
     for (final live in kNemberServerPins.values) {

@@ -104,6 +104,7 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
     int height = await fetchChainHeight();
     _nemberSpent = null;
     if (_nemberProofsOn) {
+      await _nemberLoadAgreed();
       await _chainVerifier.syncTo(_nemberRequest, height);
       // Confirmations count only from headers the wallet has checked.
       height = _chainVerifier.verifiedHeight;
@@ -115,7 +116,28 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
   }
 
   /// Highest block the other public server has shown with the same hash.
+  /// Kept in the proof cache so that confirmations do not drop to zero on
+  /// the next start; it only counts while the verified chain still has
+  /// that hash, so a changed cache cannot add trust.
   ({int height, String hash})? _nemberAgreed;
+  bool _nemberAgreedLoaded = false;
+
+  /// Result of this wallet's last second-server check.
+  NemberServerAgreement? _nemberAgreement;
+
+  Future<void> _nemberLoadAgreed() async {
+    if (_nemberAgreedLoaded) return;
+    _nemberAgreedLoaded = true;
+    final s = await _chainVerifier.cache?.read("agreed");
+    final parts = s?.split(":");
+    final h = parts?.length == 2 ? int.tryParse(parts![0]) : null;
+    if (h != null) _nemberAgreed = (height: h, hash: parts![1]);
+  }
+
+  Future<void> _nemberSetAgreed(int height, String hash) async {
+    _nemberAgreed = (height: height, hash: hash);
+    await _chainVerifier.cache?.write("agreed", "$height:$hash");
+  }
 
   /// Height that confirmations count from. EmberPow headers are checked
   /// without the DAG, so a lying server could make fake headers cheaply;
@@ -128,7 +150,7 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
     final agreed = a != null && _chainVerifier.hashAt(a.height) == a.hash
         ? a.height
         : _chainVerifier.checkpoint.height;
-    final state = nemberServerAgreement.value?.state;
+    final state = _nemberAgreement;
     if (state == NemberServerAgreement.agree ||
         state == NemberServerAgreement.disagree ||
         !kNemberPublicServers.contains(electrumXClient.host)) {
@@ -142,6 +164,11 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
   Future<void> _nemberForgetDroppedBlocks() async {
     final from = _chainVerifier.takeReorgHeight();
     if (from == null) return;
+    final a = _nemberAgreed;
+    if (a != null && from <= a.height) {
+      final hash = _chainVerifier.hashAt(from - 1);
+      if (hash != null) await _nemberSetAgreed(from - 1, hash);
+    }
     final txs = await mainDB.isar.transactionV2s
         .where()
         .walletIdEqualTo(walletId)
@@ -157,9 +184,10 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
     ]);
   }
 
-  /// Outpoints spent by confirmed (proved) transactions stored in this
-  /// wallet ("txid:vout"). Unconfirmed ones are left out: they are not
-  /// proved, so a server could use them to lock real coins.
+  /// Outpoints spent by confirmed transactions stored in this wallet
+  /// ("txid:vout"): proved, and at or below the height both servers agree
+  /// on. Others are left out, so a server cannot use them to lock real
+  /// coins (a blocked UTXO stays frozen).
   Set<String>? _nemberSpent;
 
   Future<Set<String>> _nemberSpentOutpoints() async {
@@ -168,7 +196,7 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
         .where()
         .walletIdEqualTo(walletId)
         .filter()
-        .heightGreaterThan(0)
+        .heightBetween(1, info.cachedChainHeight)
         .findAll();
     return _nemberSpent = {
       for (final t in txs)
@@ -234,9 +262,8 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
     }
     final h = result.height;
     final hash = h == null ? null : _chainVerifier.hashAt(h);
-    if (result.state == NemberServerAgreement.agree && hash != null) {
-      _nemberAgreed = (height: h!, hash: hash);
-    }
+    if (hash != null) await _nemberSetAgreed(h!, hash);
+    _nemberAgreement = result.state;
     nemberServerAgreement.value = result;
   }
 
@@ -431,8 +458,10 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
       allAddressesSet,
     );
 
-    // Nember: an unconfirmed transaction the server no longer lists was
-    // dropped or replaced, or was never real: forget it.
+    // Nember: an unconfirmed incoming transaction the server no longer
+    // lists was dropped or replaced, or was never real: forget it. The
+    // wallet's own sends are kept (their coins stay marked as used), so a
+    // server cannot hide a payment that is still waiting.
     final listed = {for (final t in allTxHashes) t["tx_hash"] as String};
     final gone =
         (await mainDB.isar.transactionV2s
@@ -443,7 +472,11 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
                 .or()
                 .heightLessThan(1)
                 .findAll())
-            .where((t) => !listed.contains(t.txid))
+            .where(
+              (t) =>
+                  t.type == TransactionType.incoming &&
+                  !listed.contains(t.txid),
+            )
             .map((t) => t.id)
             .toList();
     if (gone.isNotEmpty) {

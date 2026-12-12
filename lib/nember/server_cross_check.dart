@@ -66,12 +66,6 @@ Future<NemberCrossCheck> nemberCrossCheck({
   }
   final theirHeight = tip["height"] as int;
   final gap = (theirHeight - ourHeight).abs();
-  if (gap > maxGap) {
-    return NemberCrossCheck(
-      NemberServerAgreement.disagree,
-      "the servers are $gap blocks apart",
-    );
-  }
   final common = min(theirHeight, ourHeight);
   final ours = ourHashAt(common);
   if (ours == null) {
@@ -94,6 +88,15 @@ Future<NemberCrossCheck> nemberCrossCheck({
     return NemberCrossCheck(
       NemberServerAgreement.disagree,
       "the servers show different blocks at height $common",
+    );
+  }
+  if (gap > maxGap) {
+    // Same chain, but one server is far behind: still a warning, and blocks
+    // up to the common height count.
+    return NemberCrossCheck(
+      NemberServerAgreement.disagree,
+      "the servers are $gap blocks apart",
+      height: common,
     );
   }
   return NemberCrossCheck(NemberServerAgreement.agree, "", height: common);

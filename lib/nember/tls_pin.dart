@@ -129,9 +129,11 @@ Stream<List<int>> nemberCapLines(
   int maxBytes = kNemberMaxLineBytes,
 }) {
   int run = 0;
+  bool closed = false;
   return input.transform(
     StreamTransformer<List<int>, List<int>>.fromHandlers(
       handleData: (data, sink) {
+        if (closed) return;
         final first = data.indexOf(10);
         final last = data.lastIndexOf(10);
         bool tooLong;
@@ -154,6 +156,7 @@ Stream<List<int>> nemberCapLines(
           tooLong = tooLong || run > maxBytes;
         }
         if (tooLong) {
+          closed = true;
           close();
           sink.addError(NemberServerRejectedException("server reply too long"));
           sink.close();

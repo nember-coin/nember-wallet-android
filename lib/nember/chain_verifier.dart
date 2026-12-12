@@ -163,13 +163,21 @@ class NemberChainVerifier {
     // found first without changing anything, so a server cannot roll the
     // chain back a little on every refresh.
     int keep = verifiedHeight < tipHeight ? verifiedHeight : tipHeight;
+    bool matched = false;
     while (keep > checkpoint.height && verifiedHeight - keep <= maxReorgDepth) {
       final h = await _serverHeaders(request, keep, 1);
       if (h.length == kNemberHeaderSize * 2 &&
           _hashFromHex(h) == hashAt(keep)) {
+        matched = true;
         break;
       }
       keep--;
+    }
+    if (matched && keep == tipHeight && tipHeight < verifiedHeight) {
+      // The server is behind but on the same chain (for example a backup
+      // server a block late): keep the longer verified chain.
+      _fromCache = false;
+      return;
     }
     if (verifiedHeight - keep > maxReorgDepth) {
       if (_fromCache) {

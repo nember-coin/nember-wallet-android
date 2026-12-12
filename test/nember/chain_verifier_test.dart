@@ -78,6 +78,19 @@ class _FakeServer {
   }
 }
 
+/// The server switches to another branch from [fork] + 1: its block there
+/// is not ours (and not valid), so the wallet drops back to [fork].
+Future<void> _reorgTo(NemberChainVerifier v, _FakeServer s, int fork) async {
+  s.tip = fork + 1;
+  s.overrideHeaders = {fork + 1: _at(11800).header};
+  try {
+    await v.syncTo(s.request, fork + 1);
+  } on NemberProofException {
+    // The block of the other branch is refused; the drop has happened.
+  }
+  s.overrideHeaders = const {};
+}
+
 // Phone clock a little after block 12000.
 int _clock = 1796911773 + 600;
 
@@ -193,9 +206,8 @@ void main() {
     final s = _FakeServer(tip: 12000);
     final v = _verifier();
     await v.syncTo(s.request, 12000);
-    // The server now says the chain ends at 11995 (blocks dropped).
-    s.tip = 11995;
-    await v.syncTo(s.request, 11995);
+    // The server now has another block at 11996 (blocks dropped).
+    await _reorgTo(v, s, 11995);
     expect(v.verifiedHeight, 11995);
     expect(v.verifiedTipHash, _at(11995).hash);
   });
@@ -229,6 +241,17 @@ void main() {
     expect(v.verifiedTipHash, _at(12000).hash);
   });
 
+  test("a server behind on the same chain drops nothing", () async {
+    final s = _FakeServer(tip: 12000);
+    final v = _verifier();
+    await v.syncTo(s.request, 12000);
+    s.tip = 11998;
+    await v.syncTo(s.request, 11998);
+    expect(v.verifiedHeight, 12000);
+    expect(v.verifiedTipHash, _at(12000).hash);
+    expect(v.takeReorgHeight(), isNull);
+  });
+
   test("refuses headers from the future", () async {
     final saved = _clock;
     _clock = 1796911773 - 3 * 3600;
@@ -255,8 +278,7 @@ void main() {
     final v = _verifier();
     await v.syncTo(s.request, 12000);
     expect(v.takeReorgHeight(), isNull);
-    s.tip = 11995;
-    await v.syncTo(s.request, 11995);
+    await _reorgTo(v, s, 11995);
     expect(v.takeReorgHeight(), 11996);
     expect(v.takeReorgHeight(), isNull);
   });
@@ -354,8 +376,7 @@ void main() {
       final v = _verifier(cache: cache);
       await v.syncTo(s.request, 12000);
       // Runs cover 11961..11976 and 11977..11992; drop down to 11990.
-      s.tip = 11990;
-      await v.syncTo(s.request, 11990);
+      await _reorgTo(v, s, 11990);
       expect(v.verifiedTipHash, _at(11990).hash);
       expect(cache.values.containsKey("h:1"), isFalse);
       s.tip = 12000;
@@ -396,8 +417,7 @@ void main() {
     // The server drops block 11999 while the proof is on its way.
     Future<dynamic> slow(String method, [dynamic params]) async {
       if (method == "blockchain.transaction.get_merkle") {
-        s.tip = 11995;
-        await v.syncTo(s.request, 11995);
+        await _reorgTo(v, s, 11995);
       }
       return s.request(method, params);
     }
