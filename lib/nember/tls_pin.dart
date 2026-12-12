@@ -99,7 +99,10 @@ Future<StreamChannel<dynamic>> nemberConnect(
     }
     socket = await Socket.connect(host, port, timeout: timeout);
   }
-  final channel = StreamChannel<List<int>>(socket.cast<List<int>>(), socket);
+  final channel = StreamChannel<List<int>>(
+    nemberCapLines(socket.cast<List<int>>(), socket.destroy),
+    socket,
+  );
   return jsonNewlineDocument
       .bind(channel.transform(StreamChannelTransformer.fromCodec(utf8)))
       .transformStream(
@@ -111,6 +114,58 @@ Future<StreamChannel<dynamic>> nemberConnect(
           },
         ),
       );
+}
+
+/// Longest reply line accepted from a server. The largest normal replies
+/// (2016 headers, a large transaction) are far below this.
+const int kNemberMaxLineBytes = 16 * 1024 * 1024;
+
+/// Passes [input] through, but closes the connection with [close] when one
+/// line (one JSON reply) grows past [maxBytes], so a server cannot use up
+/// the phone's memory by never ending a line.
+Stream<List<int>> nemberCapLines(
+  Stream<List<int>> input,
+  void Function() close, {
+  int maxBytes = kNemberMaxLineBytes,
+}) {
+  int run = 0;
+  bool closed = false;
+  return input.transform(
+    StreamTransformer<List<int>, List<int>>.fromHandlers(
+      handleData: (data, sink) {
+        if (closed) return;
+        final first = data.indexOf(10);
+        final last = data.lastIndexOf(10);
+        bool tooLong;
+        if (first < 0) {
+          run += data.length;
+          tooLong = run > maxBytes;
+        } else {
+          tooLong = run + first > maxBytes;
+          for (
+            int i = first + 1, start = first + 1;
+            i <= last && !tooLong;
+            i++
+          ) {
+            if (data[i] == 10) {
+              tooLong = i - start > maxBytes;
+              start = i + 1;
+            }
+          }
+          run = data.length - last - 1;
+          tooLong = tooLong || run > maxBytes;
+        }
+        if (tooLong) {
+          closed = true;
+          close();
+          sink.addError(NemberServerRejectedException("server reply too long"));
+          sink.close();
+          return;
+        }
+        sink.add(data);
+      },
+    ),
+  );
 }
 
 bool _matches(X509Certificate? cert, List<String> pins) {

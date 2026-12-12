@@ -178,8 +178,9 @@ class Nember extends Bip39HDCurrency with ElectrumXCurrencyInterface {
   @override
   bool validateAddress(String address) {
     try {
-      coinlib.Address.fromString(address, networkParams);
-      return true;
+      // Base58 P2PKH and P2SH only: Nember has no segwit addresses.
+      final a = coinlib.Address.fromString(address, networkParams);
+      return a is coinlib.P2PKHAddress || a is coinlib.P2SHAddress;
     } catch (_) {
       return false;
     }

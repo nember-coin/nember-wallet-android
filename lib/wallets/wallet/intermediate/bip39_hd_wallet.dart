@@ -71,6 +71,7 @@ abstract class Bip39HDWallet<T extends Bip39HDCurrency> extends Bip39Wallet<T>
             .walletIdEqualTo(walletId)
             .filter()
             .typeEqualTo(derivePathType.getAddressType())
+            .subTypeEqualTo(AddressSubType.receiving)
             .sortByDerivationIndexDesc()
             .findFirst();
     final index = current == null ? 0 : current.derivationIndex + 1;

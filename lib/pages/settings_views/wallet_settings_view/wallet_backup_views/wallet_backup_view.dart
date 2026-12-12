@@ -87,7 +87,9 @@ class WalletBackupView extends ConsumerWidget {
           ),
           title: Text("Wallet backup", style: STextStyles.navBarTitle(context)),
           actions: [
-            if (keyData != null)
+            // Nember: the master xpriv is as strong as the 12 words.
+            if (keyData != null &&
+                (kNemberAllowSeedCopy || keyData is! XPrivData))
               Padding(
                 padding: const EdgeInsets.all(10),
                 child: CustomTextButton(

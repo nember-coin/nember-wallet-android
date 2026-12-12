@@ -133,6 +133,8 @@ _ParsedTx _parse(Uint8List raw) {
     ...Uint8List.sublistView(raw, ioStart, ioEnd),
     ...lockTime,
   ];
+  // The txid is hashed over this form, so it must not be 64 bytes either.
+  if (legacy.length == 64) throw NemberProofException("64-byte transaction");
   String hash256(List<int> b) => bytesToHex(
     crypto.sha256
         .convert(crypto.sha256.convert(b).bytes)
@@ -148,6 +150,9 @@ _ParsedTx _parse(Uint8List raw) {
     outputs,
   );
 }
+
+/// Transaction id of the raw transaction [rawHex] (legacy serialisation).
+String nemberTxid(String rawHex) => _parse(hexToBytes(rawHex)).txid;
 
 /// Base58 address of a standard output script, or null.
 String? nemberScriptAddress(

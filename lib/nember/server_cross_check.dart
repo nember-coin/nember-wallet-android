@@ -25,9 +25,12 @@ const List<String> kNemberPublicServers = [
 enum NemberServerAgreement { unknown, agree, disagree }
 
 class NemberCrossCheck {
-  const NemberCrossCheck(this.state, this.reason);
+  const NemberCrossCheck(this.state, this.reason, {this.height});
 
   final NemberServerAgreement state;
+
+  /// For "agree": the height at which both servers have the same block.
+  final int? height;
 
   /// Our own fixed text, never text from a server.
   final String reason;
@@ -63,12 +66,6 @@ Future<NemberCrossCheck> nemberCrossCheck({
   }
   final theirHeight = tip["height"] as int;
   final gap = (theirHeight - ourHeight).abs();
-  if (gap > maxGap) {
-    return NemberCrossCheck(
-      NemberServerAgreement.disagree,
-      "the servers are $gap blocks apart",
-    );
-  }
   final common = min(theirHeight, ourHeight);
   final ours = ourHashAt(common);
   if (ours == null) {
@@ -93,5 +90,14 @@ Future<NemberCrossCheck> nemberCrossCheck({
       "the servers show different blocks at height $common",
     );
   }
-  return const NemberCrossCheck(NemberServerAgreement.agree, "");
+  if (gap > maxGap) {
+    // Same chain, but one server is far behind: still a warning, and blocks
+    // up to the common height count.
+    return NemberCrossCheck(
+      NemberServerAgreement.disagree,
+      "the servers are $gap blocks apart",
+      height: common,
+    );
+  }
+  return NemberCrossCheck(NemberServerAgreement.agree, "", height: common);
 }

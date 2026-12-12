@@ -53,6 +53,15 @@ void main() {
   test("same tip: agree", () async {
     final r = await _check(_other(tip: 11990), 11990);
     expect(r.state, NemberServerAgreement.agree);
+    expect(r.height, 11990);
+  });
+
+  test("agree gives the highest block both servers have", () async {
+    expect((await _check(_other(tip: 11992), 11990)).height, 11990);
+    expect((await _check(_other(tip: 11988), 11990)).height, 11988);
+    // Far apart but on the same chain: a warning, yet the common block counts.
+    expect((await _check(_other(tip: 12000), 11990)).height, 11990);
+    expect((await _check(_other(tip: 11980), 11990)).height, 11980);
   });
 
   test("other one or two blocks ahead or behind: agree", () async {
@@ -70,6 +79,15 @@ void main() {
     final r = await _check(_other(tip: 12000), 11990);
     expect(r.state, NemberServerAgreement.disagree);
     expect(r.reason, "the servers are 10 blocks apart");
+  });
+
+  test("far apart on another branch: disagree, nothing counts", () async {
+    final r = await _check(
+      _other(tip: 11980, fake: {11980: _rows[11979]!.hex}),
+      11990,
+    );
+    expect(r.state, NemberServerAgreement.disagree);
+    expect(r.height, isNull);
   });
 
   test("same height, other block: disagree", () async {

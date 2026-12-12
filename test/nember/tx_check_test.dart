@@ -80,6 +80,11 @@ void main() {
     expect(() => nemberCheckVerboseTx(tx2, _payment), _refused);
   });
 
+  test("txid of raw bytes, also with witness data", () {
+    expect(nemberTxid(_load(_payment)["hex"] as String), _payment);
+    expect(nemberTxid(_load(_coinbase)["hex"] as String), _coinbase);
+  });
+
   test("refuses changed, cut or padded raw bytes", () {
     final hex = _load(_payment)["hex"] as String;
     for (final bad in [

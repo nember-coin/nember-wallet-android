@@ -13,6 +13,8 @@ import '../../../nember/tls_pin.dart';
 import '../../../nember/tx_check.dart';
 
 import '../../../models/isar/models/blockchain_data/address.dart';
+import '../../../models/input.dart';
+import '../../../models/paymint/fee_object_model.dart';
 import '../../../models/isar/models/blockchain_data/transaction.dart';
 import '../../../models/isar/models/blockchain_data/utxo.dart';
 import '../../../models/isar/models/blockchain_data/v2/input_v2.dart';
@@ -72,26 +74,29 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
         p2shPrefix: cryptoCurrency.networkParams.p2shPrefix,
       );
 
-  Future<void> _nemberCheckTx(
+  /// Checks [tx] and proves it is in the block at [height]. Returns the
+  /// height the wallet may use: [height] once proved, 0 (unconfirmed) for a
+  /// block above the chain verified in this refresh, which is proved on a
+  /// later refresh. Headers are never fetched past that chain here, so a
+  /// server cannot add blocks the second-server check has not seen.
+  Future<int?> _nemberCheckTx(
     Map<String, dynamic> tx,
     String txid,
     int? height,
   ) async {
     _nemberClean(tx, txid);
-    if (!_nemberProofsOn) return;
+    if (!_nemberProofsOn) return height;
     // Block hash and time only from the proved header.
     tx.remove("blockhash");
     tx.remove("blocktime");
     tx.remove("time");
-    if (height != null && height > 0) {
-      if (height > _chainVerifier.verifiedHeight) {
-        await _chainVerifier.syncAtLeast(_nemberRequest, height);
-      }
-      await _chainVerifier.proveTransaction(_nemberRequest, txid, height);
-      final block = await _chainVerifier.blockAt(_nemberRequest, height);
-      tx["blockhash"] = block.hash;
-      tx["blocktime"] = block.time;
-    }
+    if (height == null || height <= 0) return height;
+    if (height > _chainVerifier.verifiedHeight) return 0;
+    await _chainVerifier.proveTransaction(_nemberRequest, txid, height);
+    final block = await _chainVerifier.blockAt(_nemberRequest, height);
+    tx["blockhash"] = block.hash;
+    tx["blocktime"] = block.time;
+    return height;
   }
 
   @override
@@ -99,13 +104,59 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
     int height = await fetchChainHeight();
     _nemberSpent = null;
     if (_nemberProofsOn) {
+      await _nemberLoadAgreed();
       await _chainVerifier.syncTo(_nemberRequest, height);
       // Confirmations count only from headers the wallet has checked.
       height = _chainVerifier.verifiedHeight;
       await _nemberForgetDroppedBlocks();
       await _nemberMaybeCrossCheck();
+      height = _nemberConfirmedHeight(height);
     }
     await info.updateCachedChainHeight(newHeight: height, isar: mainDB.isar);
+  }
+
+  /// Highest block the other public server has shown with the same hash.
+  /// Kept in the proof cache so that confirmations do not drop to zero on
+  /// the next start; it only counts while the verified chain still has
+  /// that hash, so a changed cache cannot add trust.
+  ({int height, String hash})? _nemberAgreed;
+  bool _nemberAgreedLoaded = false;
+
+  /// Result of this wallet's last second-server check.
+  NemberServerAgreement? _nemberAgreement;
+
+  Future<void> _nemberLoadAgreed() async {
+    if (_nemberAgreedLoaded) return;
+    _nemberAgreedLoaded = true;
+    final s = await _chainVerifier.cache?.read("agreed");
+    final parts = s?.split(":");
+    final h = parts?.length == 2 ? int.tryParse(parts![0]) : null;
+    if (h != null) _nemberAgreed = (height: h, hash: parts![1]);
+  }
+
+  Future<void> _nemberSetAgreed(int height, String hash) async {
+    _nemberAgreed = (height: height, hash: hash);
+    await _chainVerifier.cache?.write("agreed", "$height:$hash");
+  }
+
+  /// Height that confirmations count from. EmberPow headers are checked
+  /// without the DAG, so a lying server could make fake headers cheaply;
+  /// the other server's word is what makes a block count. Blocks above the
+  /// last height both servers agree on stay unconfirmed. Only when the
+  /// other server cannot be reached while connected to an official server
+  /// is the wallet's own verified chain used alone.
+  int _nemberConfirmedHeight(int verified) {
+    final a = _nemberAgreed;
+    final agreed = a != null && _chainVerifier.hashAt(a.height) == a.hash
+        ? a.height
+        : _chainVerifier.checkpoint.height;
+    final state = _nemberAgreement;
+    if (state == NemberServerAgreement.agree ||
+        state == NemberServerAgreement.disagree ||
+        !kNemberPublicServers.contains(electrumXClient.host)) {
+      return agreed < verified ? agreed : verified;
+    }
+    return verified;
   }
 
   /// After a reorganisation, stored transactions from dropped blocks are
@@ -113,6 +164,11 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
   Future<void> _nemberForgetDroppedBlocks() async {
     final from = _chainVerifier.takeReorgHeight();
     if (from == null) return;
+    final a = _nemberAgreed;
+    if (a != null && from <= a.height) {
+      final hash = _chainVerifier.hashAt(from - 1);
+      if (hash != null) await _nemberSetAgreed(from - 1, hash);
+    }
     final txs = await mainDB.isar.transactionV2s
         .where()
         .walletIdEqualTo(walletId)
@@ -128,7 +184,10 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
     ]);
   }
 
-  /// Outpoints spent by transactions stored in this wallet ("txid:vout").
+  /// Outpoints spent by confirmed transactions stored in this wallet
+  /// ("txid:vout"): proved, and at or below the height both servers agree
+  /// on. Others are left out, so a server cannot use them to lock real
+  /// coins (a blocked UTXO stays frozen).
   Set<String>? _nemberSpent;
 
   Future<Set<String>> _nemberSpentOutpoints() async {
@@ -136,6 +195,8 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
     final txs = await mainDB.isar.transactionV2s
         .where()
         .walletIdEqualTo(walletId)
+        .filter()
+        .heightBetween(1, info.cachedChainHeight)
         .findAll();
     return _nemberSpent = {
       for (final t in txs)
@@ -146,13 +207,20 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
 
   DateTime? _nemberLastCrossCheck;
 
-  /// Asks the other public server for its tip at most every 10 minutes.
-  /// Never fails the refresh: if the other server cannot be reached the
-  /// result is "unknown".
+  /// Asks the other public server for its tip when the verified chain has
+  /// grown past the last agreed block (at most every 50 s, about one block)
+  /// and otherwise every 10 minutes. Only headers are asked for. Never
+  /// fails the refresh: if the other server cannot be reached the result is
+  /// "unknown".
   Future<void> _nemberMaybeCrossCheck() async {
     final now = DateTime.now();
-    if (_nemberLastCrossCheck != null &&
-        now.difference(_nemberLastCrossCheck!) < const Duration(minutes: 10)) {
+    final last = _nemberLastCrossCheck;
+    final grown = _chainVerifier.verifiedHeight > (_nemberAgreed?.height ?? -1);
+    if (last != null &&
+        now.difference(last) <
+            (grown
+                ? const Duration(seconds: 50)
+                : const Duration(minutes: 10))) {
       return;
     }
     _nemberLastCrossCheck = now;
@@ -192,6 +260,10 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
     if (result.state == NemberServerAgreement.disagree) {
       Logging.instance.w("Nember: servers disagree: ${result.reason}");
     }
+    final h = result.height;
+    final hash = h == null ? null : _chainVerifier.hashAt(h);
+    if (hash != null) await _nemberSetAgreed(h!, hash);
+    _nemberAgreement = result.state;
     nemberServerAgreement.value = result;
   }
 
@@ -203,7 +275,7 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
       verbose: true,
       cryptoCurrency: cryptoCurrency,
     );
-    await _nemberCheckTx(tx, txid, jsonUTXO["height"] as int?);
+    final height = await _nemberCheckTx(tx, txid, jsonUTXO["height"] as int?);
     final pos = jsonUTXO["tx_pos"];
     final value = jsonUTXO["value"];
     if (pos is! int ||
@@ -221,7 +293,23 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
     if (owner.length != 1 || !mine.contains(owner.single)) {
       throw NemberProofException("unspent output is not this wallet's");
     }
-    final utxo = await super.parseUTXO(jsonUTXO: jsonUTXO);
+    // Built only from the checked transaction: the coinbase flag, owner
+    // address, block hash and time never come from the server's JSON.
+    final vin = tx["vin"] as List;
+    final utxo = UTXO(
+      walletId: walletId,
+      txid: txid,
+      vout: pos,
+      value: value,
+      name: "",
+      isBlocked: false,
+      blockedReason: null,
+      isCoinbase: vin.any((e) => (e as Map)["coinbase"] != null),
+      blockHash: tx["blockhash"] as String?,
+      blockHeight: height,
+      blockTime: tx["blocktime"] as int?,
+      address: owner.single as String,
+    );
     // A server can list an output that a transaction of this wallet has
     // already spent; never offer it for spending.
     if ((await _nemberSpentOutpoints()).contains("$txid:$pos")) {
@@ -250,14 +338,70 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
     return super.prepareSend(txData: txData);
   }
 
+  /// Same as the upstream confirmSend, but the server's reply must be the
+  /// id of the transaction the wallet built; anything else is an error and
+  /// no coins are marked as used.
   @override
-  Future<TxData> confirmSend({required TxData txData}) {
+  Future<TxData> confirmSend({required TxData txData}) async {
     _nemberCheckSendAllowed();
-    return super.confirmSend(txData: txData);
+    final expected = nemberTxid(txData.raw!);
+    final reply = await electrumXClient.broadcastTransaction(
+      rawTx: txData.raw!,
+    );
+    if (reply.toLowerCase() != expected) {
+      throw Exception(
+        "The server gave an unexpected reply. The payment may not have "
+        "been sent: check the transaction list before trying again.",
+      );
+    }
+    txData = txData.copyWith(
+      usedUTXOs: txData.usedUTXOs!
+          .map(
+            (e) => e is StandardInput
+                ? StandardInput(
+                    e.utxo.copyWith(used: true),
+                    derivePathType: e.derivePathType,
+                  )
+                : e,
+          )
+          .toList(),
+      txHash: expected,
+      txid: expected,
+    );
+    await mainDB.putUTXOs(
+      txData.usedUTXOs!.whereType<StandardInput>().map((e) => e.utxo).toList(),
+    );
+    return await updateSentCachedTxData(txData: txData);
   }
 
+  // 0.1 NEMB/kB, 10x the node's minimum relay fee.
   @override
-  int get maximumFeerate => 2500000; // 1000x default value
+  int get maximumFeerate => 10000000;
+
+  @override
+  Future<FeeObject> get fees async {
+    final f = await super.fees;
+    BigInt floor = cryptoCurrency.defaultFeeRate;
+    try {
+      final relay = Amount.fromDecimal(
+        await electrumXClient.relayFee(),
+        fractionDigits: cryptoCurrency.fractionDigits,
+      ).raw;
+      if (relay > floor) floor = relay;
+    } catch (e) {
+      Logging.instance.w("Nember: relay fee not available: $e");
+    }
+    final cap = BigInt.from(maximumFeerate);
+    if (floor > cap) floor = cap;
+    return FeeObject(
+      numberOfBlocksFast: f.numberOfBlocksFast,
+      numberOfBlocksAverage: f.numberOfBlocksAverage,
+      numberOfBlocksSlow: f.numberOfBlocksSlow,
+      fast: nemberClampFeeRate(f.fast, floor, cap),
+      medium: nemberClampFeeRate(f.medium, floor, cap),
+      slow: nemberClampFeeRate(f.slow, floor, cap),
+    );
+  }
 
   @override
   int get isarTransactionVersion => 2;
@@ -314,6 +458,33 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
       allAddressesSet,
     );
 
+    // Nember: an unconfirmed incoming transaction the server no longer
+    // lists was dropped or replaced, or was never real: forget it. The
+    // wallet's own sends are kept (their coins stay marked as used), so a
+    // server cannot hide a payment that is still waiting.
+    final listed = {for (final t in allTxHashes) t["tx_hash"] as String};
+    final gone =
+        (await mainDB.isar.transactionV2s
+                .where()
+                .walletIdEqualTo(walletId)
+                .filter()
+                .heightIsNull()
+                .or()
+                .heightLessThan(1)
+                .findAll())
+            .where(
+              (t) =>
+                  t.type == TransactionType.incoming &&
+                  !listed.contains(t.txid),
+            )
+            .map((t) => t.id)
+            .toList();
+    if (gone.isNotEmpty) {
+      await mainDB.isar.writeTxn(
+        () => mainDB.isar.transactionV2s.deleteAll(gone),
+      );
+    }
+
     // Only parse new txs (not in db yet). Nember: several at once.
     final fetched = await nemberInParallel(allTxHashes, (txHash) async {
       // Check for duplicates by searching for tx by tx_hash in db.
@@ -332,7 +503,7 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
           cryptoCurrency: cryptoCurrency,
         );
 
-        await _nemberCheckTx(
+        tx["height"] = await _nemberCheckTx(
           tx,
           txHash["tx_hash"] as String,
           txHash["height"] as int?,
@@ -351,7 +522,6 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
             (e) => e["txid"] == tx["txid"] as String,
           ) ==
           -1) {
-        tx["height"] = allTxHashes[i]["height"];
         allTransactions.add(tx);
       }
     }
@@ -586,4 +756,13 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
   int estimateTxFee({required int vSize, required BigInt feeRatePerKB}) {
     return (feeRatePerKB * BigInt.from(vSize) ~/ BigInt.from(1000)).toInt();
   }
+}
+
+/// Keeps a fee rate (favils per kB) from the server between [floor] (the
+/// node's minimum relay fee, or the server's relay fee if higher) and [cap].
+BigInt nemberClampFeeRate(BigInt rate, BigInt floor, BigInt cap) {
+  final low = floor > cap ? cap : floor;
+  if (rate < low) return low;
+  if (rate > cap) return cap;
+  return rate;
 }
