@@ -87,9 +87,14 @@ String getErrorMessageFromSWBException(Exception e) {
   return errorMessage;
 }
 
+/// Prefix of automatic backup file names. Old-backup cleanup matches it,
+/// so it must stay the same for every file this app writes.
+final String kAutoBackupFilePrefix =
+    "${AppConfig.prefix.toLowerCase()}autobackup_";
+
 String createAutoBackupFilename(String dirPath, DateTime date) {
   // this filename structure is important. DO NOT CHANGE
-  return "$dirPath/stackautobackup_"
+  return "$dirPath/$kAutoBackupFilePrefix"
       "${date.year}_${date.month}_${date.day}_${date.hour}"
       "_${date.minute}_${date.second}.swb";
 }
@@ -1247,6 +1252,15 @@ abstract class SWB {
 
       for (final node in nodes) {
         final nodeData = Map<String, dynamic>.from(node as Map);
+        // Built-in failover servers are rebuilt from code by updateDefaults()
+        // below. Restoring them from a file would let an edited backup point
+        // an official-looking entry at another host.
+        if ((nodeData["id"] as String?)?.startsWith(
+              NodeService.kExtraFailoverIdPrefix,
+            ) ??
+            false) {
+          continue;
+        }
         await nodeService.save(
           NodeModel.fromStackBackup(nodeData, legacyPrimaryNodeIds: primaryIds),
           nodeData["password"] as String?,

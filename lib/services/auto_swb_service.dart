@@ -139,7 +139,7 @@ class AutoSWBService extends ChangeNotifier {
     for (final file in dir.listSync()) {
       final String fileName = file.uri.pathSegments.last;
       // check that its a swb auto backup file
-      if (fileName.startsWith("stackautobackup_") &&
+      if (fileName.startsWith(kAutoBackupFilePrefix) &&
           fileName.endsWith(".swb")) {
         // get date from filename
         final int a = fileName.indexOf("_") + 1;
