@@ -13,21 +13,46 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lottie/lottie.dart';
+
+import '../app_config.dart';
 import '../themes/theme_providers.dart';
 import '../utilities/assets.dart';
 
 class LoadingIndicator extends ConsumerWidget {
-  const LoadingIndicator({
-    super.key,
-    this.width,
-    this.height,
-  });
+  const LoadingIndicator({super.key, this.width, this.height});
 
   final double? width;
   final double? height;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Nember: the shared loading animation is the upstream logo. Show the
+    // Nember coin with a spinner instead.
+    if (AppConfig.isNember) {
+      return Center(
+        child: SizedBox(
+          width: width ?? 96,
+          height: height ?? 96,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              const SizedBox.expand(
+                child: CircularProgressIndicator(
+                  strokeWidth: 3,
+                  color: Color(0xFFFF6A2B),
+                ),
+              ),
+              FractionallySizedBox(
+                widthFactor: 0.72,
+                heightFactor: 0.72,
+                child: Image.asset("assets/images/nember_coin.png"),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final assetPath = ref.watch(
       themeProvider.select((value) => value.assets.loadingGif),
     );
@@ -39,16 +64,8 @@ class LoadingIndicator extends ConsumerWidget {
           width: width,
           height: height,
           child: assetPath != null
-              ? Image.file(
-                  File(
-                    assetPath,
-                  ),
-                )
-              : Lottie.asset(
-                  Assets.lottie.test2,
-                  animate: true,
-                  repeat: true,
-                ),
+              ? Image.file(File(assetPath))
+              : Lottie.asset(Assets.lottie.test2, animate: true, repeat: true),
         ),
       ),
     );

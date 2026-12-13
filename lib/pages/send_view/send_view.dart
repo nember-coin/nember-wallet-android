@@ -2881,65 +2881,78 @@ class _SendViewState extends ConsumerState<SendView> {
                                                     MainAxisAlignment
                                                         .spaceBetween,
                                                 children: [
-                                                  Row(
-                                                    children: [
-                                                      Text(
-                                                        ref
-                                                            .watch(
-                                                              feeRateTypeMobileStateProvider
-                                                                  .state,
-                                                            )
-                                                            .state
-                                                            .prettyName,
-                                                        style:
-                                                            STextStyles.itemSubtitle12(
-                                                              context,
-                                                            ),
-                                                      ),
-                                                      const SizedBox(width: 10),
-                                                      FutureBuilder(
-                                                        future:
-                                                            _calculateFeesFuture,
-                                                        builder: (context, snapshot) {
-                                                          if (snapshot.connectionState ==
-                                                                  ConnectionState
-                                                                      .done &&
-                                                              snapshot
-                                                                  .hasData) {
-                                                            _currentFee =
-                                                                snapshot.data!;
-                                                            final formattedFee =
-                                                                amountFormatter.format(
+                                                  // Nember: shrink the fee text to fit instead of
+                                                  // overflowing with large system text sizes.
+                                                  Expanded(
+                                                    child: FittedBox(
+                                                      fit: BoxFit.scaleDown,
+                                                      alignment:
+                                                          Alignment.centerLeft,
+                                                      child: Row(
+                                                        children: [
+                                                          Text(
+                                                            ref
+                                                                .watch(
+                                                                  feeRateTypeMobileStateProvider
+                                                                      .state,
+                                                                )
+                                                                .state
+                                                                .prettyName,
+                                                            style:
+                                                                STextStyles.itemSubtitle12(
+                                                                  context,
+                                                                ),
+                                                          ),
+                                                          const SizedBox(
+                                                            width: 10,
+                                                          ),
+                                                          FutureBuilder(
+                                                            future:
+                                                                _calculateFeesFuture,
+                                                            builder: (context, snapshot) {
+                                                              if (snapshot.connectionState ==
+                                                                      ConnectionState
+                                                                          .done &&
                                                                   snapshot
-                                                                      .data!,
-                                                                  withUnitName:
-                                                                      true,
-                                                                  indicatePrecisionLoss:
-                                                                      false,
+                                                                      .hasData) {
+                                                                _currentFee =
+                                                                    snapshot
+                                                                        .data!;
+                                                                final formattedFee =
+                                                                    amountFormatter.format(
+                                                                      snapshot
+                                                                          .data!,
+                                                                      withUnitName:
+                                                                          true,
+                                                                      indicatePrecisionLoss:
+                                                                          false,
+                                                                    );
+                                                                return Text(
+                                                                  isCustomFee
+                                                                      ? ""
+                                                                      : "~$formattedFee",
+                                                                  style:
+                                                                      STextStyles.itemSubtitle(
+                                                                        context,
+                                                                      ),
                                                                 );
-                                                            return Text(
-                                                              isCustomFee
-                                                                  ? ""
-                                                                  : "~$formattedFee",
-                                                              style:
-                                                                  STextStyles.itemSubtitle(
-                                                                    context,
-                                                                  ),
-                                                            );
-                                                          } else {
-                                                            return AnimatedText(
-                                                              stringsToLoopThrough:
-                                                                  stringsToLoopThrough,
-                                                              style:
-                                                                  STextStyles.itemSubtitle(
-                                                                    context,
-                                                                  ),
-                                                            );
-                                                          }
-                                                        },
+                                                              } else {
+                                                                return AnimatedText(
+                                                                  stringsToLoopThrough:
+                                                                      stringsToLoopThrough,
+                                                                  style:
+                                                                      STextStyles.itemSubtitle(
+                                                                        context,
+                                                                      ),
+                                                                );
+                                                              }
+                                                            },
+                                                          ),
+                                                        ],
                                                       ),
-                                                    ],
+                                                    ),
                                                   ),
+                                                  const SizedBox(width: 8),
                                                   SvgPicture.asset(
                                                     Assets.svg.chevronDown,
                                                     width: 8,

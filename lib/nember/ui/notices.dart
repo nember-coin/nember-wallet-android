@@ -39,7 +39,7 @@ class NemberNotice extends StatelessWidget {
   }
 }
 
-/// First start: the risk warning and what the servers can see.
+/// First start: what the servers can see.
 class NemberIntroNotice extends StatelessWidget {
   const NemberIntroNotice({super.key, required this.isDesktop});
 
@@ -52,8 +52,6 @@ class NemberIntroNotice extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(NemberTexts.risk, textAlign: TextAlign.center, style: style),
-        const SizedBox(height: 8),
         Text(NemberTexts.privacy, textAlign: TextAlign.center, style: style),
       ],
     );

@@ -600,11 +600,14 @@ abstract class Wallet<T extends CryptoCurrency> {
     return future;
   }
 
+  /// How often an open wallet refreshes itself.
+  Duration get periodicRefreshInterval => const Duration(seconds: 150);
+
   @protected
   void ensurePeriodicRefreshTimer() {
     if (shouldAutoSync) {
       _periodicRefreshTimer ??= Timer.periodic(
-        const Duration(seconds: 150),
+        periodicRefreshInterval,
         (_) => unawaited(refresh()),
       );
     }

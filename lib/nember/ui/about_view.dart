@@ -14,7 +14,6 @@ import '../../widgets/custom_buttons/app_bar_icon_button.dart';
 import '../../widgets/custom_buttons/blue_text_button.dart';
 import '../../widgets/rounded_white_container.dart';
 import '../texts.dart';
-import 'notices.dart';
 
 /// About page of Nember Wallet: version, risk warning, official links and
 /// the credit to the Stack Wallet authors (GPL-3.0).
@@ -52,8 +51,6 @@ class NemberAboutView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 16),
-                const NemberNotice(NemberTexts.risk, strong: true),
-                const SizedBox(height: 12),
                 FutureBuilder<PackageInfo>(
                   future: PackageInfo.fromPlatform(),
                   builder: (context, snap) {

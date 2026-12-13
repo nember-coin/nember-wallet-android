@@ -4,10 +4,6 @@
 /// Fixed texts shown by Nember Wallet. Kept in one place so they can be
 /// reviewed together. No price, profit or exchange talk.
 abstract final class NemberTexts {
-  static const risk =
-      "Experimental software. Nember is new, and any coin it produces may "
-      "be worth nothing.";
-
   static const privacy =
       "The Nember servers see your addresses and your IP address. "
       "They cannot spend your coins.";
