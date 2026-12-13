@@ -9,20 +9,19 @@
  */
 
 import 'package:flutter/material.dart';
+
 import '../../../../utilities/text_styles.dart';
 
 class CreateRestoreWalletSubTitle extends StatelessWidget {
-  const CreateRestoreWalletSubTitle({
-    super.key,
-    required this.isDesktop,
-  });
+  const CreateRestoreWalletSubTitle({super.key, required this.isDesktop});
 
   final bool isDesktop;
 
   @override
   Widget build(BuildContext context) {
     return Text(
-      "Create a new wallet or restore an existing wallet from seed.",
+      // Nember: same wording as the rest of the app ("12 words").
+      "Create a new wallet or restore an existing wallet with your 12 words.",
       textAlign: TextAlign.center,
       style: isDesktop
           ? STextStyles.desktopSubtitleH2(context)

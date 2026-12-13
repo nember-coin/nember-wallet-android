@@ -737,6 +737,8 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
     return (blockedReason: blockedReason, blocked: blocked, utxoLabel: null);
   }
 
+  // The wallet only spends P2PKH outputs with compressed keys: about
+  // 148 bytes per input, 34 per output and 10 for the rest.
   @override
   Amount roughFeeEstimate(
     int inputCount,
@@ -745,12 +747,58 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
   ) {
     return Amount(
       rawValue: BigInt.from(
-        ((181 * inputCount) + (34 * outputCount) + 10) *
+        nemberTxSizeEstimate(inputCount, outputCount) *
             (feeRatePerKB.toInt() / 1000).ceil(),
       ),
       fractionDigits: cryptoCurrency.fractionDigits,
     );
   }
+
+  // The shared estimate walks the UTXOs unsorted, while the real send
+  // sorts them first, so the preview could count more inputs than the
+  // transaction uses. Pick inputs in the same order as the real send.
+  @override
+  Future<Amount> estimateFeeFor(Amount amount, BigInt feeRate) async {
+    final available = info.cachedBalance.spendable;
+    if (amount <= Amount.zero || amount >= available) {
+      return super.estimateFeeFor(amount, feeRate);
+    }
+    final height = info.cachedChainHeight;
+    final utxos = (await mainDB.getUTXOs(walletId).findAll())
+        .where(
+          (e) =>
+              !e.isBlocked &&
+              e.isConfirmed(
+                height,
+                cryptoCurrency.minConfirms,
+                cryptoCurrency.minCoinbaseConfirms,
+              ),
+        )
+        .map((e) => (value: e.value, blockTime: e.blockTime))
+        .toList();
+    final inputCount = nemberInputCountFor(utxos, amount.raw, height);
+    BigInt picked = BigInt.zero;
+    for (final u in nemberSortLikeSend(utxos, height).take(inputCount)) {
+      picked += BigInt.from(u.value);
+    }
+    final leftover = picked - amount.raw;
+    final one = roughFeeEstimate(inputCount, 1, feeRate);
+    final two = roughFeeEstimate(inputCount, 2, feeRate);
+    if (leftover - two.raw > cryptoCurrency.dustLimit.raw) return two;
+    if (leftover >= one.raw) {
+      // Too little left for a change output: it all goes to the fee.
+      return Amount(
+        rawValue: leftover,
+        fractionDigits: cryptoCurrency.fractionDigits,
+      );
+    }
+    return two;
+  }
+
+  // Blocks come every 60 s, so refresh more often than the shared 150 s:
+  // a sent transaction then shows its first confirmation without a tap.
+  @override
+  Duration get periodicRefreshInterval => const Duration(seconds: 60);
 
   @override
   int estimateTxFee({required int vSize, required BigInt feeRatePerKB}) {
@@ -765,4 +813,27 @@ BigInt nemberClampFeeRate(BigInt rate, BigInt floor, BigInt cap) {
   if (rate < low) return low;
   if (rate > cap) return cap;
   return rate;
+}
+
+/// Rough size in bytes of a P2PKH transaction with compressed keys.
+int nemberTxSizeEstimate(int inputCount, int outputCount) =>
+    148 * inputCount + 34 * outputCount + 10;
+
+typedef NemberCoin = ({int value, int? blockTime});
+
+/// Same order as the real coin selection in the shared send code.
+List<NemberCoin> nemberSortLikeSend(List<NemberCoin> coins, int height) => [
+  ...coins,
+]..sort((a, b) => (b.blockTime ?? height).compareTo(a.blockTime ?? height));
+
+/// How many inputs the send would take for [amount], in that order.
+int nemberInputCountFor(List<NemberCoin> coins, BigInt amount, int height) {
+  BigInt running = BigInt.zero;
+  int count = 0;
+  for (final c in nemberSortLikeSend(coins, height)) {
+    running += BigInt.from(c.value);
+    count++;
+    if (running > amount) break;
+  }
+  return count;
 }
