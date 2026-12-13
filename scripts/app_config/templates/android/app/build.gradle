@@ -70,7 +70,10 @@ android {
 
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            // Nember: without key.properties the release APK is left unsigned,
+            // so it can be signed afterwards with apksigner (the key password
+            // is then typed by hand and never stored in a file).
+            signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : null
             ndk {
                 debugSymbolLevel 'FULL'
             }
