@@ -15,7 +15,7 @@ import '../../widgets/custom_buttons/blue_text_button.dart';
 import '../../widgets/rounded_white_container.dart';
 import '../texts.dart';
 
-/// About page of Nember Wallet: version, risk warning, official links and
+/// About page of Nember Wallet: version, official links and
 /// the credit to the Stack Wallet authors (GPL-3.0).
 class NemberAboutView extends StatelessWidget {
   const NemberAboutView({super.key});

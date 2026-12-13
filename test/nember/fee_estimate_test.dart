@@ -39,9 +39,49 @@ void main() {
       expect(nemberInputCountFor(coins, BigInt.from(42000000), height), 3);
     });
 
+    test("an amount equal to the coins needs no extra coin to reach it", () {
+      expect(nemberInputCountFor(coins, BigInt.from(40000000), height), 2);
+    });
+
     test("unconfirmed coins (no block time) count as newest", () {
       final withPending = [...coins, (value: 1000, blockTime: null)];
       expect(nemberSortLikeSend(withPending, height).first.blockTime, isNull);
+    });
+  });
+
+  group("fee preview", () {
+    const height = 16700;
+    const rate = 1115; // favils per byte
+    BigInt feeFor(int i, int o) => BigInt.from(nemberTxSizeEstimate(i, o) * rate);
+    final dust = BigInt.from(546);
+    final coins = <NemberCoin>[
+      (value: 30000000, blockTime: 3000), // 0.30
+      (value: 5000000, blockTime: 1000), // 0.05
+    ];
+    BigInt? fee(int amount) => nemberPreviewFee(
+      coins: coins,
+      amount: BigInt.from(amount),
+      height: height,
+      feeFor: feeFor,
+      dust: dust,
+    );
+
+    test("one coin with change pays the two-output fee", () {
+      expect(fee(20000000), feeFor(1, 2));
+    });
+
+    test("amount close to one coin takes a second coin for the fee", () {
+      // 0.2999 leaves 0.0001 from the 0.30 coin: too little for any fee.
+      expect(fee(29990000), feeFor(2, 2));
+    });
+
+    test("small rest above the fee but below change goes to the fee", () {
+      final amount = 30000000 - feeFor(1, 1).toInt() - 100;
+      expect(fee(amount), BigInt.from(30000000 - amount));
+    });
+
+    test("not enough coins gives no estimate", () {
+      expect(fee(35000000), isNull);
     });
   });
 }
