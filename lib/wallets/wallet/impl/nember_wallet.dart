@@ -776,23 +776,16 @@ class NemberWallet<T extends ElectrumXCurrencyInterface>
         )
         .map((e) => (value: e.value, blockTime: e.blockTime))
         .toList();
-    final inputCount = nemberInputCountFor(utxos, amount.raw, height);
-    BigInt picked = BigInt.zero;
-    for (final u in nemberSortLikeSend(utxos, height).take(inputCount)) {
-      picked += BigInt.from(u.value);
-    }
-    final leftover = picked - amount.raw;
-    final one = roughFeeEstimate(inputCount, 1, feeRate);
-    final two = roughFeeEstimate(inputCount, 2, feeRate);
-    if (leftover - two.raw > cryptoCurrency.dustLimit.raw) return two;
-    if (leftover >= one.raw) {
-      // Too little left for a change output: it all goes to the fee.
-      return Amount(
-        rawValue: leftover,
-        fractionDigits: cryptoCurrency.fractionDigits,
-      );
-    }
-    return two;
+    final fee = nemberPreviewFee(
+      coins: utxos,
+      amount: amount.raw,
+      height: height,
+      feeFor: (inputs, outputs) =>
+          roughFeeEstimate(inputs, outputs, feeRate).raw,
+      dust: cryptoCurrency.dustLimit.raw,
+    );
+    if (fee == null) return super.estimateFeeFor(amount, feeRate);
+    return Amount(rawValue: fee, fractionDigits: cryptoCurrency.fractionDigits);
   }
 
   // Blocks come every 60 s, so refresh more often than the shared 150 s:
@@ -826,14 +819,47 @@ List<NemberCoin> nemberSortLikeSend(List<NemberCoin> coins, int height) => [
   ...coins,
 ]..sort((a, b) => (b.blockTime ?? height).compareTo(a.blockTime ?? height));
 
-/// How many inputs the send would take for [amount], in that order.
+/// How many inputs the send would take for [amount], in that order. Like
+/// the send, it stops as soon as the coins reach the amount; coins for the
+/// fee are added by [nemberPreviewFee].
 int nemberInputCountFor(List<NemberCoin> coins, BigInt amount, int height) {
   BigInt running = BigInt.zero;
   int count = 0;
   for (final c in nemberSortLikeSend(coins, height)) {
+    if (running >= amount) break;
     running += BigInt.from(c.value);
     count++;
-    if (running > amount) break;
   }
   return count;
+}
+
+/// The fee the send would pay for [amount], or null if the coins cannot
+/// cover it. Follows the shared send: take coins newest first until the
+/// amount is covered; if they cannot also pay the fee, take more coins for
+/// amount + fee and try again. A change output is added only when what is
+/// left after the fee is more than [dust]; otherwise the rest is the fee.
+BigInt? nemberPreviewFee({
+  required List<NemberCoin> coins,
+  required BigInt amount,
+  required int height,
+  required BigInt Function(int inputs, int outputs) feeFor,
+  required BigInt dust,
+}) {
+  final sorted = nemberSortLikeSend(coins, height);
+  BigInt target = amount;
+  BigInt picked = BigInt.zero;
+  int count = 0;
+  while (true) {
+    while (picked < target && count < sorted.length) {
+      picked += BigInt.from(sorted[count].value);
+      count++;
+    }
+    final leftover = picked - amount;
+    final two = feeFor(count, 2);
+    if (leftover - two > dust) return two;
+    final one = feeFor(count, 1);
+    if (leftover >= one) return leftover;
+    if (count >= sorted.length) return null;
+    target = amount + one;
+  }
 }
