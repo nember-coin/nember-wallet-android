@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nember: the notification icon is looked up by name at run time, so the
+     release build's resource shrinker must not remove it. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/app_icon_alpha" />
