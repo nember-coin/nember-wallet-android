@@ -77,6 +77,7 @@ import 'utilities/util.dart';
 import 'wallets/crypto_currency/crypto_currency.dart';
 import 'wallets/isar/providers/all_wallets_info_provider.dart';
 import 'wallets/wallet/wallet_mixin_interfaces/spark_interface.dart';
+import 'nember/ui/launch_spin.dart';
 import 'widgets/crypto_notifications.dart';
 import 'wl_gen/interfaces/cs_monero_interface.dart';
 import 'wl_gen/interfaces/cs_wownero_interface.dart';
@@ -788,49 +789,57 @@ class _MaterialAppWithThemeState extends ConsumerState<MaterialAppWithTheme>
               )
             : FutureBuilder(
                 future: load(false),
-                builder: (BuildContext context, AsyncSnapshot<void> snapshot) {
-                  if (snapshot.connectionState == ConnectionState.done) {
-                    // FlutterNativeSplash.remove();
-                    if (ref.read(pAllWalletsInfo).isNotEmpty ||
-                        ref.read(prefsChangeNotifierProvider).hasPin) {
-                      // return HomeView();
+                // Nember: the coin turns while the app loads (launch_spin.dart).
+                builder: (BuildContext context, AsyncSnapshot<void> snapshot) =>
+                    NemberLaunchSpin(
+                      ready: snapshot.connectionState == ConnectionState.done,
+                      child: Builder(
+                        builder: (context) {
+                          if (snapshot.connectionState ==
+                              ConnectionState.done) {
+                            // FlutterNativeSplash.remove();
+                            if (ref.read(pAllWalletsInfo).isNotEmpty ||
+                                ref.read(prefsChangeNotifierProvider).hasPin) {
+                              // return HomeView();
 
-                      String? startupWalletId;
-                      if (ref
-                          .read(prefsChangeNotifierProvider)
-                          .gotoWalletOnStartup) {
-                        startupWalletId = ref
-                            .read(prefsChangeNotifierProvider)
-                            .startupWalletId;
-                      }
+                              String? startupWalletId;
+                              if (ref
+                                  .read(prefsChangeNotifierProvider)
+                                  .gotoWalletOnStartup) {
+                                startupWalletId = ref
+                                    .read(prefsChangeNotifierProvider)
+                                    .startupWalletId;
+                              }
 
-                      return LockscreenView(
-                        isInitialAppLogin: true,
-                        routeOnSuccess: HomeView.routeName,
-                        routeOnSuccessArguments: startupWalletId,
-                        biometricsAuthenticationTitle:
-                            "Unlock ${AppConfig.prefix}",
-                        biometricsLocalizedReason:
-                            "Unlock your ${AppConfig.appName} using biometrics",
-                        biometricsCancelButtonString: "Cancel",
-                      );
-                    } else {
-                      if (AppConfig.appName == "Campfire" &&
-                          !CampfireMigration.didRun &&
-                          CampfireMigration.hasOldWallets) {
-                        return const CampfireMigrateView();
-                      } else {
-                        return const IntroView();
-                      }
-                    }
-                  } else {
-                    // CURRENTLY DISABLED as cannot be animated
-                    // technically not needed as FlutterNativeSplash will overlay
-                    // anything returned here until the future completes but
-                    // FutureBuilder requires you to return something
-                    return const LoadingView();
-                  }
-                },
+                              return LockscreenView(
+                                isInitialAppLogin: true,
+                                routeOnSuccess: HomeView.routeName,
+                                routeOnSuccessArguments: startupWalletId,
+                                biometricsAuthenticationTitle:
+                                    "Unlock ${AppConfig.prefix}",
+                                biometricsLocalizedReason:
+                                    "Unlock your ${AppConfig.appName} using biometrics",
+                                biometricsCancelButtonString: "Cancel",
+                              );
+                            } else {
+                              if (AppConfig.appName == "Campfire" &&
+                                  !CampfireMigration.didRun &&
+                                  CampfireMigration.hasOldWallets) {
+                                return const CampfireMigrateView();
+                              } else {
+                                return const IntroView();
+                              }
+                            }
+                          } else {
+                            // CURRENTLY DISABLED as cannot be animated
+                            // technically not needed as FlutterNativeSplash will overlay
+                            // anything returned here until the future completes but
+                            // FutureBuilder requires you to return something
+                            return const LoadingView();
+                          }
+                        },
+                      ),
+                    ),
               ),
       ),
     );
