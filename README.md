@@ -4,9 +4,8 @@ A light wallet for **Nember (NEMB)**, the GPU-mineable proof-of-work coin
 built for the graphics cards people almost threw away.
 *Old cards. Warm homes. Nothing wasted.*
 
-> **Experimental software.** Nember is new, and any coin it produces may be
-> worth nothing. Keep only small amounts here and write your 12 words on
-> paper. Nobody from Nember will ever ask for your 12 words.
+> **Write your 12 words on paper and keep them offline.** Anyone who has them
+> can spend your coins. Nobody from Nember will ever ask for your 12 words.
 
 > **Not released yet.** There is no official APK yet. We are not on Google
 > Play: any Nember app there is fake. Official releases will appear only on
