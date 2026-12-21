@@ -74,7 +74,8 @@ the maintainer's computer.
 ## Security
 
 Please report security problems privately through GitHub's
-*Report a vulnerability* (Security tab), not in public issues.
+*Report a vulnerability* (Security tab), not in public issues. See
+[`SECURITY.md`](SECURITY.md).
 
 ## License
 
