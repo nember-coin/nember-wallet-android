@@ -19,9 +19,6 @@ to change where a payment goes or how much it sends, to make a lying server's
 coins look confirmed and spendable, or to install an update that is not
 signed with the Nember release key.
 
-Problems that also affect the upstream Stack Wallet code are reported to
-Nember first; we pass them on to Cypher Stack once Nember users are safe.
-
 ## Severity and disclosure
 
 - **Critical:** theft of coins or recovery words.
