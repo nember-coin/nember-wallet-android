@@ -7,10 +7,11 @@ built for the graphics cards people almost threw away.
 > **Write your 12 words on paper and keep them offline.** Anyone who has them
 > can spend your coins. Nobody from Nember will ever ask for your 12 words.
 
-> **Not released yet.** There is no official APK yet. We are not on Google
-> Play: any Nember app there is fake. Official releases will appear only on
-> this repository's Releases page, with SHA-256 sums and the signing
-> certificate fingerprint published on [nember.org](https://nember.org).
+> **Official releases** are only on this repository's
+> [Releases](https://github.com/nember-coin/nember-wallet-android/releases)
+> page, with a signed SHA-256 list. The signing certificate fingerprint is on
+> [nember.org](https://nember.org/docs/android-wallet/#check-the-signature).
+> We are not on Google Play: any Nember app there is fake.
 
 This is a fork of [Stack Wallet](https://github.com/cypherstack/stack_wallet)
 by Cypher Stack, based on release `build_325`. It is **not affiliated with
