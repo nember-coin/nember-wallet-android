@@ -7,7 +7,9 @@ please report it **privately**, not in a public issue, so it can be fixed
 before it is used:
 
 - on GitHub, open this repository's **Security** tab and choose
-  **Report a vulnerability** (private vulnerability reporting).
+  **Report a vulnerability** (private vulnerability reporting);
+- without a GitHub account, write to `contact@nember.org`. Please say only
+  what the problem is about and leave the details for the reply.
 
 Please include what you found, how to reproduce it, the app version, and
 the phone and Android version you used. A maintainer will answer as soon as
@@ -16,8 +18,9 @@ public, and the reporter is credited if they wish.
 
 Examples of what matters most: a way to read the recovery words or the PIN,
 to change where a payment goes or how much it sends, to make a lying server's
-coins look confirmed and spendable, or to install an update that is not
-signed with the Nember release key.
+coins look confirmed and spendable, or to get Android to install
+an update that is not signed with the app's own signing certificate (its
+fingerprint is in the notes of every release).
 
 ## Severity and disclosure
 
